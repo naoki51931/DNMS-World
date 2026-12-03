@@ -96,6 +96,7 @@ async function start(){
    box.position.set(x,cy-.06,z);const latch=new THREE.Mesh(new THREE.BoxGeometry(.16,.22,.06),new THREE.MeshStandardMaterial({color:0xe8d6a0}));latch.position.set(0,0,.48);box.add(latch);scene.add(box);placedChests.set(ck,box);occupied.add(ck);bag.CHEST--;hasChest=true;placingChest=false;showBag();status.textContent='チェスト設置完了：タップして開く';return;
   }
   if(y===0){status.textContent='岩盤は破壊できません';return;}
+  if(protectedFloor(x,y,z)){status.textContent='NPCの帰還経路を保護しています';return;}
   const required=kind==='DIAMOND_ORE'?3:kind==='IRON_ORE'?2:kind==='STONE'?1:0;
   if(pick<required){status.textContent=['','木','石','鉄'][required]+'のツルハシが必要です';return;}
   occupied.delete(k);mesh.setMatrixAt(hit.instanceId,new THREE.Matrix4().makeTranslation(0,-1000,0));mesh.instanceMatrix.needsUpdate=true;
@@ -116,7 +117,7 @@ async function start(){
  }document.body.appendChild(pad);
 
  // Lightweight local simulation; no backend requests.
- type LocalNpc={x:number;z:number;angle:number;items:Record<string,number>;tier:number;action:string;mined:number;auto:boolean;target?:Block;stored?:Record<string,number>};
+ type LocalNpc={x:number;z:number;angle:number;items:Record<string,number>;tier:number;action:string;mined:number;auto:boolean;target?:Block;stored?:Record<string,number>;returnRoute?:[number,number,number][];returning?:boolean};
  const storageKey='dnms-local-v1';
  let npcs:LocalNpc[]=[], ticks=0;
  const heights=new Map<string,number>();
@@ -130,8 +131,11 @@ async function start(){
  const removedNpc=new Set<string>();
  const removeNpcBlock=(k:string)=>{const v=indexed.get(k);if(!v||v.b[1]===0||!occupied.delete(k))return false;v.mesh.setMatrixAt(v.i,matrix.makeTranslation(0,-1000,0));v.mesh.instanceMatrix.needsUpdate=true;const [x,y,z]=v.b;if(heights.get(x+','+z)===y){let top=y;while(top>=0&&!occupied.has(blockKey(x,top,z)))top--;heights.set(x+','+z,top);}removedNpc.add(k);return true;};
  try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(Array.isArray(saved?.removedNpc))for(const k of saved.removedNpc)if(typeof k==='string')removeNpcBlock(k);}catch{}
+ // DNMS-LEGACY: browser-only physical safety adapter. Keep a walkable return trail.
+ const routeSafe=(n:LocalNpc)=>{const route=n.returnRoute??[];return route.every(([x,y,z],i)=>Math.abs(height(x,z)-y)<.01&&(!i||Math.abs(y-route[i-1][1])<=1));};
+ const protectedFloor=(x:number,y:number,z:number)=>npcs.some(n=>Math.round(n.x)===x&&Math.round(n.z)===z&&Math.abs(height(x,z)-.5-y)<.01||(n.returnRoute??[]).some(([rx,ry,rz])=>rx===x&&rz===z&&Math.abs(ry-.5-y)<.01));
  const npcWork=(n:LocalNpc)=>{
- if(!n.auto)return;const a=n.items;const count=(k:string)=>a[k]??0;const take=(k:string,v:number)=>{a[k]=count(k)-v;};const give=(k:string,v:number)=>{a[k]=count(k)+v;};
+ if(!n.auto)return;if(n.returning)return;if(!routeSafe(n)){n.action='帰還経路異常：採掘停止';n.auto=false;return;}const a=n.items;const count=(k:string)=>a[k]??0;const take=(k:string,v:number)=>{a[k]=count(k)-v;};const give=(k:string,v:number)=>{a[k]=count(k)+v;};
  if(n.tier===0&&count('LOG')>=3){take('LOG',3);give('WOOD_PICK',1);n.tier=1;n.action='木のツルハシ作成';return;}
  if(n.tier===1&&count('STONE')>=3){take('STONE',3);give('STONE_PICK',1);n.tier=2;n.action='石のツルハシ作成';return;}
  if(n.tier===2&&count('IRON')>=3){take('IRON',3);give('IRON_PICK',1);n.tier=3;n.action='鉄のツルハシ作成';return;}
@@ -139,7 +143,7 @@ async function start(){
  const x=Math.round(n.x),z=Math.round(n.z),y=Math.round(height(x,z)-.5);
  const wanted=n.tier===0||count('LOG')<1?'LOG':n.tier===1?'STONE':n.tier===2?'IRON_ORE':'DIAMOND_ORE';
  const stored=n.stored??(n.stored={});
- if(Object.values(n.items).reduce((a,b)=>a+b,0)>=64){for(const k of ['DIRT','GRASS','STONE','DIAMOND_ORE','IRON','LOG']){const reserve=k==='LOG'?6:k==='STONE'||k==='IRON'?3:0;const amount=Math.max(0,count(k)-reserve);if(amount){take(k,amount);stored[k]=(stored[k]??0)+amount;}}n.action='個人倉庫へ保管';return;}
+ if(Object.values(n.items).reduce((a,b)=>a+b,0)>=64){if((n.returnRoute?.length??0)>1){n.returning=true;n.target=undefined;n.action='地上の出発地点へ帰還';return;}for(const k of ['DIRT','GRASS','STONE','DIAMOND_ORE','IRON','LOG']){const reserve=k==='LOG'?6:k==='STONE'||k==='IRON'?3:0;const amount=Math.max(0,count(k)-reserve);if(amount){take(k,amount);stored[k]=(stored[k]??0)+amount;}}n.action='個人倉庫へ保管';return;}
  const valid=(v:Block)=>v[1]>0&&v[3]===wanted&&occupied.has(blockKey(v[0],v[1],v[2]));
  if(!n.target||!valid(n.target)||Math.hypot(n.target[0]-x,n.target[2]-z)>32){
  n.target=undefined;let best=Infinity;
@@ -152,7 +156,7 @@ async function start(){
  let candidate=n.target;
  if(!exposed(tx,ty,tz)){const top=heights.get(tx+','+tz)??-1;const v=indexed.get(blockKey(tx,top,tz));if(!v||top<=ty||top===0){n.action='採掘経路なし';n.target=undefined;return;}candidate=v.b;}
  const [cx,cy,cz,kind]=candidate;const req=kind==='DIAMOND_ORE'?3:kind==='IRON_ORE'?2:kind==='STONE'?1:0;
- if(n.tier>=req&&removeNpcBlock(blockKey(cx,cy,cz))){give(kind,1);n.mined++;n.action=(names[kind]??kind)+'を採掘';if(candidate===n.target)n.target=undefined;}
+ if(n.tier>=req&&!protectedFloor(cx,cy,cz)&&removeNpcBlock(blockKey(cx,cy,cz))){give(kind,1);n.mined++;n.action=(names[kind]??kind)+'を採掘';if(candidate===n.target)n.target=undefined;}
  else{n.target=undefined;n.action='別の採掘地点を探索';}
  };
  // One-time migration of the previous clustered spawn layout, retaining inventories.
@@ -187,14 +191,14 @@ async function start(){
  const npcSelect=document.createElement('select');npcSelect.setAttribute('aria-label','管理するNPC');npcSelect.style.cssText='background:#30465a;color:white;min-height:44px;width:100%';content.appendChild(npcSelect);
  const npcDetail=document.createElement('div');npcDetail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;background:#30465a;padding:8px';content.appendChild(npcDetail);
  const autoButton=button(content,'自動採掘切替',()=>{const n=npcs[Number(npcSelect.value)];if(n){n.auto=!n.auto;n.action=n.auto?'探索':'停止';save();refreshNpc();}});
- const refreshNpc=()=>{if(npcSelect.options.length!==npcs.length){const prev=npcSelect.value;npcSelect.replaceChildren();npcs.forEach((_,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent='NPC '+String(i+1).padStart(3,'0');npcSelect.appendChild(o);});npcSelect.value=prev!==''&&Number(prev)<npcs.length?prev:'0';}const n=npcs[Number(npcSelect.value)];if(!n)return;npcDetail.textContent='行動: '+n.action+'\n座標: '+n.x.toFixed(1)+', '+n.z.toFixed(1)+'\n採掘数: '+n.mined+'\n装備: '+['素手','木','石','鉄'][n.tier]+'\n目的地: '+(n.target?n.target.slice(0,3).join(', '):'探索中')+'\n所持品: '+format(n.items)+'\n個人倉庫: '+format(n.stored??{});autoButton.textContent=n.auto?'自動採掘を停止':'自動採掘を開始';};
+ const refreshNpc=()=>{if(npcSelect.options.length!==npcs.length){const prev=npcSelect.value;npcSelect.replaceChildren();npcs.forEach((_,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent='NPC '+String(i+1).padStart(3,'0');npcSelect.appendChild(o);});npcSelect.value=prev!==''&&Number(prev)<npcs.length?prev:'0';}const n=npcs[Number(npcSelect.value)];if(!n)return;npcDetail.textContent='行動: '+n.action+'\n座標: '+n.x.toFixed(1)+', '+n.z.toFixed(1)+'\n採掘数: '+n.mined+'\n装備: '+['素手','木','石','鉄'][n.tier]+'\n帰還経路: '+(n.returnRoute?.length??0)+'地点'+(n.returning?'（帰還中）':'')+'\n目的地: '+(n.target?n.target.slice(0,3).join(', '):'探索中')+'\n所持品: '+format(n.items)+'\n個人倉庫: '+format(n.stored??{});autoButton.textContent=n.auto?'自動採掘を停止':'自動採掘を開始';};
  npcSelect.onchange=refreshNpc;
  const refresh=()=>{refreshNpc();const remaining=256-npcs.length;info.textContent=npcs.length+' / 256 人';meter.value=npcs.length;detail.textContent='追加可能 '+remaining+'人 | Day '+(1+Math.floor(ticks/24000))+' '+Math.floor((ticks%24000)/1000)+':'+String(Math.floor((ticks%1000)*60/1000)).padStart(2,'0')+' | '+(paused?'停止中':'稼働中')+' '+saveMessage;input.max=String(remaining);input.disabled=remaining===0;const n=Number(input.value);add.disabled=!(Number.isInteger(n)&&n>=1&&n<=remaining);full.disabled=remaining===0;presetButtons.forEach(b=>b.disabled=remaining===0);add.textContent=remaining===0?'上限に達しました':add.disabled?'人数を確認してください':n+'人追加する';};
  input.addEventListener('input',refresh);document.body.appendChild(panel);refresh();
  const drawNpcs=()=>{npcMesh.count=npcs.length;npcs.forEach((n,i)=>npcMesh.setMatrixAt(i,matrix.makeTranslation(n.x,height(n.x,n.z)+.8,n.z)));npcMesh.instanceMatrix.needsUpdate=true;};
  drawNpcs();
  let elapsed=0;
- const advanceLocal=(dt:number)=>{if(paused||document.hidden)return;elapsed+=Math.min(dt,.25);while(elapsed>=.05){elapsed-=.05;ticks++;for(const [i,n] of npcs.entries()){if((ticks+i)%40===0)npcWork(n);if(!n.auto)continue;if(n.target){const d=Math.hypot(n.target[0]-n.x,n.target[2]-n.z);if(d<=2)continue;n.angle=Math.atan2(n.target[2]-n.z,n.target[0]-n.x);}else if(Math.random()<.025)n.angle+=Math.random()*2-1;const x=n.x+Math.cos(n.angle)*.035,z=n.z+Math.sin(n.angle)*.035;if(x<1||x>size-2||z<1||z>size-2||Math.abs(height(x,z)-height(n.x,n.z))>1){n.angle+=Math.PI/2+Math.random();}else{n.x=x;n.z=z;}}if(ticks%200===0)save();}drawNpcs();refresh();};
+ const advanceLocal=(dt:number)=>{if(paused||document.hidden)return;elapsed+=Math.min(dt,.25);while(elapsed>=.05){elapsed-=.05;ticks++;for(const [i,n] of npcs.entries()){if((ticks+i)%40===0)npcWork(n);if(!n.auto)continue;const route=n.returnRoute??(n.returnRoute=[]);const gx=Math.round(n.x),gz=Math.round(n.z);if(!route.length)route.push([gx,height(gx,gz),gz]);if(n.returning){if(!routeSafe(n)){n.auto=false;n.action='帰還経路異常：救助待ち';continue;}const p=route[route.length-1];if(Math.hypot(p[0]-n.x,p[2]-n.z)<.08){n.x=p[0];n.z=p[2];if(route.length>1)route.pop();else{n.returning=false;n.action='帰還完了';}continue;}n.angle=Math.atan2(p[2]-n.z,p[0]-n.x);}else if(n.target){const d=Math.hypot(n.target[0]-n.x,n.target[2]-n.z);if(d<=2)continue;n.angle=Math.atan2(n.target[2]-n.z,n.target[0]-n.x);}else if(Math.random()<.025)n.angle+=Math.random()*2-1;const x=n.x+Math.cos(n.angle)*.035,z=n.z+Math.sin(n.angle)*.035;if(x<1||x>size-2||z<1||z>size-2||Math.abs(height(x,z)-height(n.x,n.z))>1){n.angle+=Math.PI/2+Math.random();}else{n.x=x;n.z=z;if(!n.returning){const rx=Math.round(x),rz=Math.round(z),last=route[route.length-1];if(last[0]!==rx||last[2]!==rz){const prior=route.findIndex(p=>p[0]===rx&&p[2]===rz);if(prior>=0)route.splice(prior+1);else route.push([rx,height(rx,rz),rz]);}if(route.length>=64){n.returning=true;n.target=undefined;n.action='安全距離上限：帰還';}}}}if(ticks%200===0)save();}drawNpcs();refresh();};
  addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
 
  const followDelta=new THREE.Vector3();
