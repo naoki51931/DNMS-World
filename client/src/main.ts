@@ -38,7 +38,10 @@ async function start(){
  const solid=(x:number,y:number,z:number)=>x<0||z<0||x>=size||z>=size||y<0||occupied.has(blockKey(x,y,z));
  const bag:Record<string,number>={};let pick=0;
  const mining=document.createElement('button');mining.textContent='採掘: OFF';mining.style.cssText='position:fixed;left:8px;top:72px;z-index:12;padding:12px';document.body.appendChild(mining);
- let mineMode=true;mining.textContent='採掘: ON';controls.enabled=false;mining.onclick=()=>{mineMode=!mineMode;controls.enabled=!mineMode;mining.textContent='採掘: '+(mineMode?'ON':'OFF');status.textContent=mineMode?'木や地面をタップして採掘':'カメラ操作モード';};
+ let mineMode=true;
+ const cameraButton=document.createElement('button');cameraButton.style.cssText='position:fixed;left:112px;top:72px;z-index:12;padding:12px';document.body.appendChild(cameraButton);
+ const setCameraMode=(enabled:boolean)=>{mineMode=!enabled;controls.enabled=enabled;mining.textContent=enabled?'採掘: OFF':'採掘: ON';cameraButton.textContent=enabled?'カメラ解除':'カメラ';cameraButton.setAttribute('aria-pressed',String(enabled));cameraButton.style.background=enabled?'#8bd3ff':'';status.textContent=enabled?'カメラ操作中：ドラッグ・ピンチで操作。解除まで採掘停止':'木や地面をタップして採掘';};
+ mining.onclick=()=>setCameraMode(mineMode);cameraButton.onclick=()=>setCameraMode(mineMode);setCameraMode(false);
  const craft=document.createElement('button');craft.textContent='クラフト・精錬・チェスト';craft.style.cssText='position:fixed;left:8px;top:126px;z-index:12;padding:12px';document.body.appendChild(craft);
  const inventory=document.createElement('div');inventory.style.cssText='position:fixed;left:8px;top:180px;background:#172331;color:white;padding:8px;z-index:12;max-width:45vw;overflow-wrap:anywhere';document.body.appendChild(inventory);
  const chest:Record<string,number>={};let table=false,furnace=false,hasChest=false,smelting=false;
@@ -148,7 +151,7 @@ async function start(){
  addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
 
  const clock=new THREE.Clock();
- status.textContent='採掘ON：木や地面をタップ | 採掘OFFでカメラ操作';
+ status.textContent='採掘ON：木や地面をタップ | カメラボタンで視点操作';
  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
  renderer.setAnimationLoop(()=>{const dt=clock.getDelta(); advanceLocal(dt); const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;forward.normalize();const right=new THREE.Vector3(-forward.z,0,forward.x);const move=forward.multiplyScalar(Number(keys.has('KeyW'))-Number(keys.has('KeyS'))).addScaledVector(right,Number(keys.has('KeyD'))-Number(keys.has('KeyA'))).normalize().multiplyScalar(4);step(body,solid,move.x,move.z,keys.has('Space'),dt);avatar.position.set(body.x,body.y+.9,body.z);controls.update();renderer.render(scene,camera)});
 }
