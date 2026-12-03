@@ -270,11 +270,37 @@ async function start(){
  const advanceLocal=(dt:number)=>{if(paused||document.hidden)return;elapsed+=Math.min(dt,.25);while(elapsed>=.05){elapsed-=.05;ticks++;for(const [i,n] of npcs.entries()){if(n.call){moveToPlayer(n,i);continue;}if(n.waiting){n.action='次の指示まで待機';continue;}if((ticks+i)%200===0){tickEmotion(n);}if((ticks+i)%40===0){const before=JSON.stringify(n.items),action=n.action; npcWork(n);if(before!==JSON.stringify(n.items)){adjust(n,'joy',2);}if(before!==JSON.stringify(n.items))logNpc(n,'所持品変動',before+' → '+JSON.stringify(n.items),true);if(action!==n.action)logNpc(n,'行動変更',n.action,true);}if(!n.auto)continue;const route=n.returnRoute??(n.returnRoute=[]);const gx=Math.round(n.x),gz=Math.round(n.z);if(!route.length)route.push([gx,height(gx,gz),gz]);if(n.returning){if(!routeSafe(n)){n.auto=false;n.action='帰還経路異常：救助待ち';continue;}const p=route[route.length-1];if(Math.hypot(p[0]-n.x,p[2]-n.z)<.08){n.x=p[0];n.z=p[2];if(route.length>1)route.pop();else{n.returning=false;deposit(n);plans.delete(n);n.action='帰還完了：資源保管';}continue;}n.angle=Math.atan2(p[2]-n.z,p[0]-n.x);}else if(n.target){const d=Math.hypot(n.target[0]-n.x,n.target[2]-n.z);if(d<=2)continue;const key=n.target.slice(0,3).join(',');let plan=plans.get(n);if(!plan||plan.key!==key){const path=pathfind(n,n.target[0],n.target[2],1);if(!path){logNpc(n,'経路探索失敗','安全な経路なし',true);reject(n);rescue(n);continue;}plan={key,path:[[Math.round(n.x),Math.round(n.z)],...path]};plans.set(n,plan);logNpc(n,'経路探索成功',path.length+'地点',true);}while(plan.path.length&&Math.hypot(plan.path[0][0]-n.x,plan.path[0][1]-n.z)<.035)plan.path.shift();const p=plan.path[0];if(!p){plans.delete(n);continue;}n.angle=Math.atan2(p[1]-n.z,p[0]-n.x);}else {const choices=[[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dz])=>walkable(gx,gz,gx+dx,gz+dz));if(!choices.length){if((ticks+i)%40===0)rescue(n);continue;}const [dx,dz]=choices.reduce((a,b)=>Math.cos(n.angle)*a[0]+Math.sin(n.angle)*a[1]>=Math.cos(n.angle)*b[0]+Math.sin(n.angle)*b[1]?a:b);n.angle=Math.atan2(gz+dz-n.z,gx+dx-n.x);}const x=n.x+Math.cos(n.angle)*.035,z=n.z+Math.sin(n.angle)*.035;if(x<1||x>size-2||z<1||z>size-2||Math.abs(height(x,z)-height(n.x,n.z))>1){const since=blockedSince.get(n)??ticks;blockedSince.set(n,since);logNpc(n,'移動失敗','候補 '+x.toFixed(2)+','+z.toFixed(2)+' 高低差 '+(height(x,z)-height(n.x,n.z)).toFixed(1)+' 停滞 '+((ticks-since)/20).toFixed(1)+'秒');if(ticks-since>=40){plans.delete(n);blockedSince.delete(n);if(n.returning){n.auto=false;n.action='帰還経路異常：救助待ち';}else if(n.target){reject(n);n.action='停滞：別の資源を探索';}logNpc(n,'停滞検知','安全経路を再探索',true);}n.angle+=Math.PI/2+Math.random();}else{if(blockedSince.has(n)){logNpc(n,'移動再開','停滞 '+((ticks-blockedSince.get(n)!)/20).toFixed(1)+'秒',true);blockedSince.delete(n);}n.x=x;n.z=z;if(!n.returning){const rx=Math.round(x),rz=Math.round(z),last=route[route.length-1];if(last[0]!==rx||last[2]!==rz){const prior=route.findIndex(p=>p[0]===rx&&p[2]===rz);if(prior>=0)route.splice(prior+1);else route.push([rx,height(rx,rz),rz]);}if(route.length>=64){n.returning=true;n.target=undefined;n.action='安全距離上限：帰還';}}}}if(ticks%200===0){autoChat();save();}}drawNpcs();refresh();};
  addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
 
+ // Camera-only NPC identification overlay; use existing stable slot numbers.
+ const npcLabels=document.createElement('div');
+ npcLabels.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:9;overflow:hidden';
+ document.body.appendChild(npcLabels);
+ const labelPool:HTMLDivElement[]=[];
+ const labelPoint=new THREE.Vector3();
+ const updateNpcLabels=()=>{
+  npcLabels.hidden=mineMode;
+  if(mineMode)return;
+  const rect=renderer.domElement.getBoundingClientRect();
+  camera.updateMatrixWorld();
+  const nearby=npcs.map((n,i)=>({n,i,d:Math.hypot(n.x-body.x,height(n.x,n.z)-body.y,n.z-body.z)}))
+   .filter(v=>v.d<=24).sort((a,b)=>a.d-b.d).slice(0,32);
+  let used=0;
+  for(const {n,i} of nearby){
+   labelPoint.set(n.x,height(n.x,n.z)+1.85,n.z).project(camera);
+   if(labelPoint.z< -1||labelPoint.z>1||Math.abs(labelPoint.x)>1||Math.abs(labelPoint.y)>1)continue;
+   let label=labelPool[used];
+   if(!label){label=document.createElement('div');label.style.cssText='position:absolute;transform:translate(-50%,-100%);white-space:nowrap;background:#142238e8;color:white;border:1px solid #9ac9ef;border-radius:5px;padding:3px 6px;font:bold 13px system-ui,sans-serif;text-shadow:0 1px 2px black';npcLabels.appendChild(label);labelPool.push(label);}
+   label.hidden=false;label.textContent='NPC'+String(i+1).padStart(3,'0');
+   label.style.left=(rect.left+(labelPoint.x+1)*rect.width/2)+'px';
+   label.style.top=(rect.top+(1-labelPoint.y)*rect.height/2)+'px';
+   used++;
+  }
+  for(let i=used;i<labelPool.length;i++)labelPool[i].hidden=true;
+ };
  const followDelta=new THREE.Vector3();
  const clock=new THREE.Clock();
  status.textContent='採掘ON：木や地面をタップ | カメラボタンで視点操作';
  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
- renderer.setAnimationLoop(()=>{const dt=clock.getDelta(); advanceLocal(dt); const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;forward.normalize();const right=new THREE.Vector3(-forward.z,0,forward.x);const move=forward.multiplyScalar(Number(keys.has('KeyW'))-Number(keys.has('KeyS'))).addScaledVector(right,Number(keys.has('KeyD'))-Number(keys.has('KeyA'))).normalize().multiplyScalar(4);step(body,solid,move.x,move.z,keys.has('Space'),dt);avatar.position.set(body.x,body.y+.9,body.z);updatePosition();followDelta.copy(avatar.position).sub(controls.target);camera.position.add(followDelta);controls.target.copy(avatar.position);controls.update();renderer.render(scene,camera)});
+ renderer.setAnimationLoop(()=>{const dt=clock.getDelta(); advanceLocal(dt); const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;forward.normalize();const right=new THREE.Vector3(-forward.z,0,forward.x);const move=forward.multiplyScalar(Number(keys.has('KeyW'))-Number(keys.has('KeyS'))).addScaledVector(right,Number(keys.has('KeyD'))-Number(keys.has('KeyA'))).normalize().multiplyScalar(4);step(body,solid,move.x,move.z,keys.has('Space'),dt);avatar.position.set(body.x,body.y+.9,body.z);updatePosition();followDelta.copy(avatar.position).sub(controls.target);camera.position.add(followDelta);controls.target.copy(avatar.position);controls.update();updateNpcLabels();renderer.render(scene,camera)});
 }
 start().catch(e=>{status.textContent='起動失敗: '+String(e)});
 
