@@ -130,14 +130,16 @@ async function start(){
  const heights=new Map<string,number>();
  for(const [x,y,z] of blocks){const k=x+','+z;heights.set(k,Math.max(heights.get(k)??-1,y));}
  const height=(x:number,z:number)=>(heights.get(Math.round(x)+','+Math.round(z))??-1)+.5;
- const spawnNpc=():LocalNpc=>({x:2+Math.random()*(size-5),z:2+Math.random()*(size-5),angle:Math.random()*Math.PI*2,items:{},tier:0,action:'探索',mined:0,auto:true});
+ const groundSpawns=blocks.filter(([x,y,z,k])=>x>=2&&z>=2&&x<=size-3&&z<=size-3&&k!=='LOG'&&height(x,z)===y+.5); const spawnNpc=():LocalNpc=>{const [x,,z]=groundSpawns[Math.floor(Math.random()*groundSpawns.length)]??[16,0,16];return {x,z,angle:Math.random()*Math.PI*2,items:{},tier:0,action:'探索',mined:0,auto:true};};
  try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(saved&&Array.isArray(saved.npcs)&&saved.npcs.length>=1&&saved.npcs.length<=256&&saved.npcs.every((n:LocalNpc)=>Number.isFinite(n.x)&&Number.isFinite(n.z)&&Number.isFinite(n.angle)&&n.x>=1&&n.x<=size-2&&n.z>=1&&n.z<=size-2)&&Number.isSafeInteger(saved.ticks)&&saved.ticks>=0){npcs=saved.npcs.map((n:LocalNpc)=>({...n,items:n.items??{},tier:n.tier??0,action:n.action??'探索',mined:n.mined??0,auto:n.auto!==false}));ticks=saved.ticks;}}catch{}
  if(!npcs.length)npcs=Array.from({length:24},spawnNpc);
  const indexed=new Map<string,{mesh:THREE.InstancedMesh;i:number;b:Block}>();
  for(const [mesh,group] of meshBlocks)group.forEach((b,i)=>indexed.set(blockKey(b[0],b[1],b[2]),{mesh,i,b}));
+ const placedRescue=new Set<string>();
+ const placeRescue=(x:number,y:number,z:number)=>{const k=blockKey(x,y,z);if(occupied.has(k)||!occupied.has(blockKey(x,y-1,z)))return false;const b:Block=[x,y,z,'DIRT'];const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({color:colors.DIRT}),1);mesh.setMatrixAt(0,matrix.makeTranslation(x,y,z));mesh.instanceMatrix.needsUpdate=true;scene.add(mesh);blockMeshes.push(mesh);meshBlocks.set(mesh,[b]);indexed.set(k,{mesh,i:0,b});occupied.add(k);heights.set(x+','+z,y);placedRescue.add(k);return true;};
  const removedNpc=new Set<string>();
- const removeNpcBlock=(k:string)=>{const v=indexed.get(k);if(!v||v.b[1]===0||!occupied.delete(k))return false;v.mesh.setMatrixAt(v.i,matrix.makeTranslation(0,-1000,0));v.mesh.instanceMatrix.needsUpdate=true;const [x,y,z]=v.b;if(heights.get(x+','+z)===y){let top=y;while(top>=0&&!occupied.has(blockKey(x,top,z)))top--;heights.set(x+','+z,top);}removedNpc.add(k);return true;};
- try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(Array.isArray(saved?.removedNpc))for(const k of saved.removedNpc)if(typeof k==='string')removeNpcBlock(k);}catch{}
+ const removeNpcBlock=(k:string)=>{const v=indexed.get(k);if(!v||v.b[1]===0||!occupied.delete(k))return false;v.mesh.setMatrixAt(v.i,matrix.makeTranslation(0,-1000,0));v.mesh.instanceMatrix.needsUpdate=true;const [x,y,z]=v.b;if(heights.get(x+','+z)===y){let top=y;while(top>=0&&!occupied.has(blockKey(x,top,z)))top--;heights.set(x+','+z,top);}if(!placedRescue.delete(k))removedNpc.add(k);return true;};
+ try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(Array.isArray(saved?.removedNpc))for(const k of saved.removedNpc)if(typeof k==='string')removeNpcBlock(k);if(Array.isArray(saved?.placedRescue))for(const k of saved.placedRescue){if(typeof k!=='string')continue;const [x,y,z]=k.split(',').map(Number);if([x,y,z].every(Number.isInteger)&&x>=1&&z>=1&&x<=size-2&&z<=size-2&&y>0&&y<64)placeRescue(x,y,z);}}catch{}
  // DNMS-LEGACY: browser-only physical safety adapter. Keep a walkable return trail.
  const routeSafe=(n:LocalNpc)=>{const route=n.returnRoute??[];return route.every(([x,y,z],i)=>Math.abs(height(x,z)-y)<.01&&(!i||Math.abs(y-route[i-1][1])<=1));};
  const protectedFloor=(x:number,y:number,z:number)=>npcs.some(n=>Math.round(n.x)===x&&Math.round(n.z)===z&&Math.abs(height(x,z)-.5-y)<.01||(n.returnRoute??[]).some(([rx,ry,rz])=>rx===x&&rz===z&&Math.abs(ry-.5-y)<.01));
@@ -150,7 +152,8 @@ async function start(){
  const plans=new WeakMap<LocalNpc,{key:string;path:Cell[]}>();
  const rejected=new WeakMap<LocalNpc,Map<string,number>>();
  const reject=(n:LocalNpc)=>{if(n.target){let m=rejected.get(n);if(!m){m=new Map();rejected.set(n,m);}m.set(blockKey(n.target[0],n.target[1],n.target[2]),ticks+1200);}n.target=undefined;plans.delete(n);};
- const walkable=(x:number,z:number,a:number,b:number)=>a>=1&&b>=1&&a<=size-2&&b<=size-2&&height(a,b)>=.5&&Math.abs(height(a,b)-height(x,z))<=1;
+ const topKind=(x:number,z:number)=>indexed.get(blockKey(x,Math.round(height(x,z)-.5),z))?.b[3];
+ const walkable=(x:number,z:number,a:number,b:number)=>a>=1&&b>=1&&a<=size-2&&b<=size-2&&height(a,b)>=.5&&(topKind(a,b)!=='LOG'||topKind(x,z)==='LOG'&&height(a,b)<=height(x,z))&&Math.abs(height(a,b)-height(x,z))<=1;
  const pathfind=(n:LocalNpc,tx:number,tz:number,reach:number):Cell[]|null=>{
  const sx=Math.round(n.x),sz=Math.round(n.z),start=sx+','+sz;
  const h=(x:number,z:number)=>Math.max(0,Math.abs(x-tx)+Math.abs(z-tz)-reach);
@@ -163,8 +166,13 @@ async function start(){
  const deposit=(n:LocalNpc)=>{const stored=n.stored??(n.stored={});for(const k of ['DIAMOND_ORE','DIRT','GRASS','STONE','IRON','LOG']){const reserve=k==='LOG'?6:k==='STONE'||k==='IRON'?3:0;const amount=Math.max(0,(n.items[k]??0)-reserve);if(amount){n.items[k]-=amount;stored[k]=(stored[k]??0)+amount;}}logNpc(n,'帰還保管',JSON.stringify(stored),true);};
  // Only remove exposed, unprotected blocks beside an isolated NPC; never remove its footing.
  const rescue=(n:LocalNpc)=>{const x=Math.round(n.x),z=Math.round(n.z),h=height(x,z);for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const a=x+dx,b=z+dz;if(walkable(x,z,a,b))return false;}for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const a=x+dx,b=z+dz;if(a<1||b<1||a>size-2||b>size-2||height(a,b)<=h+1)continue;const y=Math.round(height(a,b)-.5),v=indexed.get(blockKey(a,y,b));if(!v||y<=0||protectedFloor(a,y,b))continue;const k=v.b[3],req=k==='DIAMOND_ORE'?3:k==='IRON_ORE'?2:k==='STONE'?1:0;if(n.tier<req)continue;if(removeNpcBlock(blockKey(a,y,b))){n.items[k]=(n.items[k]??0)+1;n.mined++;logNpc(n,'救出掘削',a+','+y+','+b,true);return true;}}return false;};
+ // Build a supported descending staircase from existing terrain, spending real dirt.
+ const escapeHigh=(n:LocalNpc)=>{const x=Math.round(n.x),z=Math.round(n.z),h=height(x,z);if(topKind(x,z)!=='LOG')return false;const route=n.returnRoute??[];if(route.length>1)return false;
+ let best:{cells:[number,number,number][];cost:number}|undefined;
+ for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const cells:[number,number,number][]=[];let prev=h,ok=false;for(let i=1;i<=8;i++){const a=x+dx*i,b=z+dz*i;if(a<1||b<1||a>size-2||b>size-2)break;const base=height(a,b);if(base>prev||topKind(a,b)==='LOG'||protectedFloor(a,Math.round(base-.5),b)||Math.hypot(body.x-a,body.z-b)<1)break;const target=Math.max(base,prev-1);for(let y=Math.round(base+.5);y<target;y++)cells.push([a,y,b]);prev=target;if(target===base){ok=true;break;}}if(ok&&(!best||cells.length<best.cost))best={cells,cost:cells.length};}
+ if(!best)return false;const available=(n.items.DIRT??0)+(n.stored?.DIRT??0);if(best.cost>available)return false;for(const [a,y,b] of best.cells){if(!placeRescue(a,y,b))break;if((n.items.DIRT??0)>0)n.items.DIRT--;else n.stored!.DIRT--;logNpc(n,'救出足場建設',a+','+y+','+b,true);}return best.cost>0;};
  const npcWork=(n:LocalNpc)=>{
- if(!n.auto)return;if(n.returning)return;if(!routeSafe(n)){n.action='帰還経路異常：採掘停止';n.auto=false;return;}const a=n.items;const count=(k:string)=>a[k]??0;const take=(k:string,v:number)=>{a[k]=count(k)-v;};const give=(k:string,v:number)=>{a[k]=count(k)+v;};
+ if(!n.auto)return;if(n.returning)return;if(escapeHigh(n)){reject(n);n.action='救出階段を建設';return;}if(!routeSafe(n)){n.action='帰還経路異常：採掘停止';n.auto=false;return;}const a=n.items;const count=(k:string)=>a[k]??0;const take=(k:string,v:number)=>{a[k]=count(k)-v;};const give=(k:string,v:number)=>{a[k]=count(k)+v;};
  if(n.tier===0&&count('LOG')>=3){take('LOG',3);give('WOOD_PICK',1);n.tier=1;n.action='木のツルハシ作成';return;}
  if(n.tier===1&&count('STONE')>=3){take('STONE',3);give('STONE_PICK',1);n.tier=2;n.action='石のツルハシ作成';return;}
  if(n.tier===2&&count('IRON')>=3){take('IRON',3);give('IRON_PICK',1);n.tier=3;n.action='鉄のツルハシ作成';return;}
@@ -189,7 +197,7 @@ async function start(){
  else{logNpc(n,'採掘失敗', '対象 '+[cx,cy,cz,kind].join(',')+' 必要装備 '+req+' 現在 '+n.tier+' 保護 '+protectedFloor(cx,cy,cz));reject(n);n.action='別の採掘地点を探索';}
  };
  // One-time migration of the previous clustered spawn layout, retaining inventories.
- try{if(localStorage.getItem('dnms-npc-distribution-v2')!=='done'){for(const n of npcs){n.x=2+Math.random()*(size-5);n.z=2+Math.random()*(size-5);}localStorage.setItem(storageKey,JSON.stringify({npcs,ticks,removedNpc:[...removedNpc]}));localStorage.setItem('dnms-npc-distribution-v2','done');}}catch{}
+ try{if(localStorage.getItem('dnms-npc-distribution-v2')!=='done'){for(const n of npcs){const p=spawnNpc();n.x=p.x;n.z=p.z;}localStorage.setItem(storageKey,JSON.stringify({npcs,ticks,removedNpc:[...removedNpc],placedRescue:[...placedRescue]}));localStorage.setItem('dnms-npc-distribution-v2','done');}}catch{}
  const npcMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.55,1.6,.55),new THREE.MeshStandardMaterial({color:0x607fca}),256);
  npcMesh.frustumCulled=false;scene.add(npcMesh);
 
@@ -207,7 +215,7 @@ async function start(){
  const input=document.createElement('input');input.id='npc-add-count';input.type='number';input.inputMode='numeric';input.min='1';input.step='1';input.value='1';input.style.cssText='min-height:44px;width:100%;box-sizing:border-box;font-size:18px';content.appendChild(input);
  const presets=document.createElement('div');presets.style.cssText='display:grid;grid-template-columns:repeat(4,1fr);gap:4px';content.appendChild(presets);
  let saveMessage='',paused=false;
- const save=()=>{try{localStorage.setItem(storageKey,JSON.stringify({npcs,ticks,removedNpc:[...removedNpc]}));saveMessage='保存済み';}catch{saveMessage='保存失敗';}};
+ const save=()=>{try{localStorage.setItem(storageKey,JSON.stringify({npcs,ticks,removedNpc:[...removedNpc],placedRescue:[...placedRescue]}));saveMessage='保存済み';}catch{saveMessage='保存失敗';}};
  const message=document.createElement('div');message.setAttribute('role','status');
  const presetButtons=[1,8,24,64].map(n=>button(presets,String(n),()=>{input.value=String(Math.min(n,256-npcs.length));refresh();}));
  const add=button(content,'NPCを追加',()=>{const n=Number(input.value);if(!Number.isInteger(n)||n<1||n>256-npcs.length)return;for(let i=0;i<n;i++)npcs.push(spawnNpc());save();drawNpcs();message.textContent=n+'人追加しました';input.value='1';refresh();});add.style.background='#26734e';
@@ -220,7 +228,7 @@ async function start(){
  const npcSelect=document.createElement('select');npcSelect.setAttribute('aria-label','管理するNPC');npcSelect.style.cssText='background:#30465a;color:white;min-height:44px;width:100%';content.appendChild(npcSelect);
  const npcDetail=document.createElement('div');npcDetail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;background:#30465a;padding:8px';content.appendChild(npcDetail);
  const autoButton=button(content,'自動採掘切替',()=>{const n=npcs[Number(npcSelect.value)];if(n){n.auto=!n.auto;n.action=n.auto?'探索':'停止';save();refreshNpc();}});
- const refreshNpc=()=>{if(npcSelect.options.length!==npcs.length){const prev=npcSelect.value;npcSelect.replaceChildren();npcs.forEach((_,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent='NPC '+String(i+1).padStart(3,'0');npcSelect.appendChild(o);});npcSelect.value=prev!==''&&Number(prev)<npcs.length?prev:'0';}const n=npcs[Number(npcSelect.value)];if(!n)return;npcDetail.textContent='行動: '+n.action+'\n座標: '+n.x.toFixed(1)+', '+n.z.toFixed(1)+'\n採掘数: '+n.mined+'\n装備: '+['素手','木','石','鉄'][n.tier]+'\n帰還経路: '+(n.returnRoute?.length??0)+'地点'+(n.returning?'（帰還中）':'')+'\n目的地: '+(n.target?n.target.slice(0,3).join(', '):'探索中')+'\n所持品: '+format(n.items)+'\n個人倉庫: '+format(n.stored??{});autoButton.textContent=n.auto?'自動採掘を停止':'自動採掘を開始';};
+ const refreshNpc=()=>{if(npcSelect.options.length!==npcs.length){const prev=npcSelect.value;npcSelect.replaceChildren();npcs.forEach((_,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent='NPC '+String(i+1).padStart(3,'0');npcSelect.appendChild(o);});npcSelect.value=prev!==''&&Number(prev)<npcs.length?prev:'0';}const n=npcs[Number(npcSelect.value)];if(!n)return;npcDetail.textContent='行動: '+n.action+'\n座標: '+n.x.toFixed(1)+', '+height(n.x,n.z).toFixed(1)+', '+n.z.toFixed(1)+'\n採掘数: '+n.mined+'\n装備: '+['素手','木','石','鉄'][n.tier]+'\n帰還経路: '+(n.returnRoute?.length??0)+'地点'+(n.returning?'（帰還中）':'')+'\n目的地: '+(n.target?n.target.slice(0,3).join(', '):'探索中')+'\n所持品: '+format(n.items)+'\n個人倉庫: '+format(n.stored??{});autoButton.textContent=n.auto?'自動採掘を停止':'自動採掘を開始';};
  const debug=document.createElement('pre');debug.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;font-size:12px;background:#101b28;padding:8px';debug.hidden=true;content.appendChild(debug);
  const updateDebug=()=>{if(debug.hidden)return;const id=Number(npcSelect.value)+1;debug.textContent=logs.filter(l=>l.id===id).slice(-15).map(l=>Math.floor(l.tick/20)+'秒 '+l.event+' '+l.detail).join('\n')||'まだログがありません';};
  button(content,'デバッグログ表示・非表示',()=>{debug.hidden=!debug.hidden;updateDebug();});
