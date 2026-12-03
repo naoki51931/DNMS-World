@@ -215,3 +215,7 @@ MIPは作業コピーで実行し成功後に切替。新規保存は incomplete
 
 ## スマホPWAプレビュー
 Java 21 / Gradleで `gradle exportTerrain` を実行し、clientで `npm install && npm run build` を実行する。生成された client/dist をHTTPSの静的Webサーバーで配信する。Android ChromeまたはiPhone Safariのホーム画面追加機能を利用する。Service Workerは本番ビルドかつsecure contextのみ有効。初回オンライン読み込み後の静的プレビューキャッシュであり、完全オフライン動作、ライブNPC接続、スマホ実機でのインストールは未検証。管理APIや認証情報はキャッシュしない。SVGアイコンの対応は端末依存。
+
+
+## ポータブル会話・感情ポリシー
+DNMS `portable/chat-policy.ts` を会話判断・感情更新・命令判定・採掘対象・帰還条件の実装元とする。Worldブラウザは固定コミットとGit blobハッシュを検証してビルド時に取得する。物理移動とUI、保存媒体はWorld側。Java/Fabricへの接続、記憶統合、共通テスト、CI・実動作確認は未完了。
