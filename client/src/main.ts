@@ -114,7 +114,14 @@ async function start(){
  const button=document.createElement('button');button.textContent=label;button.style.cssText='padding:12px;min-width:44px;min-height:44px;font-size:18px;touch-action:none';
  button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);keys.add(key)};
  button.onpointerup=button.onpointercancel=button.onlostpointercapture=()=>keys.delete(key);pad.appendChild(button);
- }document.body.appendChild(pad);
+ }
+ const positionToggle=document.createElement('button');positionToggle.type='button';positionToggle.style.cssText='padding:8px;min-height:44px;touch-action:manipulation';pad.appendChild(positionToggle);
+ const positionDisplay=document.createElement('output');positionDisplay.setAttribute('aria-label','プレイヤー現在座標');positionDisplay.style.cssText='position:absolute;bottom:100%;left:0;margin-bottom:6px;background:#172331;color:white;padding:8px;border-radius:6px;white-space:nowrap;font:14px monospace;pointer-events:none';pad.appendChild(positionDisplay);
+ let showPosition=false;try{showPosition=localStorage.getItem('dnms-player-position')==='true';}catch{}
+ const updatePosition=()=>{if(!showPosition)return;const value='X: '+body.x.toFixed(1)+'  Y: '+body.y.toFixed(1)+'  Z: '+body.z.toFixed(1);if(positionDisplay.textContent!==value)positionDisplay.textContent=value;};
+ const syncPosition=()=>{positionDisplay.hidden=!showPosition;positionToggle.textContent=showPosition?'座標を隠す':'座標を表示';positionToggle.setAttribute('aria-pressed',String(showPosition));updatePosition();};
+ positionToggle.onclick=()=>{showPosition=!showPosition;try{localStorage.setItem('dnms-player-position',String(showPosition));}catch{}syncPosition();positionToggle.blur();};
+ syncPosition();document.body.appendChild(pad);
 
  // Lightweight local simulation; no backend requests.
  type LocalNpc={x:number;z:number;angle:number;items:Record<string,number>;tier:number;action:string;mined:number;auto:boolean;target?:Block;stored?:Record<string,number>;returnRoute?:[number,number,number][];returning?:boolean};
@@ -231,7 +238,7 @@ async function start(){
  const clock=new THREE.Clock();
  status.textContent='採掘ON：木や地面をタップ | カメラボタンで視点操作';
  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
- renderer.setAnimationLoop(()=>{const dt=clock.getDelta(); advanceLocal(dt); const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;forward.normalize();const right=new THREE.Vector3(-forward.z,0,forward.x);const move=forward.multiplyScalar(Number(keys.has('KeyW'))-Number(keys.has('KeyS'))).addScaledVector(right,Number(keys.has('KeyD'))-Number(keys.has('KeyA'))).normalize().multiplyScalar(4);step(body,solid,move.x,move.z,keys.has('Space'),dt);avatar.position.set(body.x,body.y+.9,body.z);followDelta.copy(avatar.position).sub(controls.target);camera.position.add(followDelta);controls.target.copy(avatar.position);controls.update();renderer.render(scene,camera)});
+ renderer.setAnimationLoop(()=>{const dt=clock.getDelta(); advanceLocal(dt); const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;forward.normalize();const right=new THREE.Vector3(-forward.z,0,forward.x);const move=forward.multiplyScalar(Number(keys.has('KeyW'))-Number(keys.has('KeyS'))).addScaledVector(right,Number(keys.has('KeyD'))-Number(keys.has('KeyA'))).normalize().multiplyScalar(4);step(body,solid,move.x,move.z,keys.has('Space'),dt);avatar.position.set(body.x,body.y+.9,body.z);updatePosition();followDelta.copy(avatar.position).sub(controls.target);camera.position.add(followDelta);controls.target.copy(avatar.position);controls.update();renderer.render(scene,camera)});
 }
 start().catch(e=>{status.textContent='起動失敗: '+String(e)});
 
