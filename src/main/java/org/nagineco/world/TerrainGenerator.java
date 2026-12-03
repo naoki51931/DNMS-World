@@ -5,7 +5,7 @@ import org.nagineco.world.WorldAccess.Pos;
 public final class TerrainGenerator {
     private TerrainGenerator() {}
     public static MemoryWorld generate(long seed, int size) {
-        if (size < 8 || size > 128) throw new IllegalArgumentException("size");
+        if (size < 8 || size > 256) throw new IllegalArgumentException("size");
         var world = new MemoryWorld();
         var random = new java.util.Random(seed);
         for (int x=0;x<size;x++) for(int z=0;z<size;z++) {
