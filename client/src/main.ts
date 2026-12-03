@@ -39,10 +39,38 @@ async function start(){
  const bag:Record<string,number>={};let pick=0;
  const mining=document.createElement('button');mining.textContent='採掘: OFF';mining.style.cssText='position:fixed;left:8px;top:72px;z-index:12;padding:12px';document.body.appendChild(mining);
  let mineMode=true;mining.textContent='採掘: ON';controls.enabled=false;mining.onclick=()=>{mineMode=!mineMode;controls.enabled=!mineMode;mining.textContent='採掘: '+(mineMode?'ON':'OFF');status.textContent=mineMode?'木や地面をタップして採掘':'カメラ操作モード';};
- const craft=document.createElement('button');craft.textContent='ツルハシ作成 / 精錬';craft.style.cssText='position:fixed;left:8px;top:126px;z-index:12;padding:12px';document.body.appendChild(craft);
- const inventory=document.createElement('div');inventory.style.cssText='position:fixed;left:8px;top:180px;background:#172331;color:white;padding:8px;z-index:12';document.body.appendChild(inventory);
- const showBag=()=>{inventory.textContent='道具: '+['素手','木','石','鉄'][pick]+' | '+Object.entries(bag).map(([k,v])=>k+':'+v).join(' ');};showBag();
- craft.onclick=()=>{const material=['LOG','STONE','IRON_ORE'][pick];const cost=[3,3,3][pick];if(pick>=3)return;if((bag[material]??0)<cost)return;if(pick===2&&(bag.LOG??0)<1)return;bag[material]-=cost;if(pick===2)bag.LOG--;pick++;showBag();};
+ const craft=document.createElement('button');craft.textContent='クラフト・精錬・チェスト';craft.style.cssText='position:fixed;left:8px;top:126px;z-index:12;padding:12px';document.body.appendChild(craft);
+ const inventory=document.createElement('div');inventory.style.cssText='position:fixed;left:8px;top:180px;background:#172331;color:white;padding:8px;z-index:12;max-width:45vw;overflow-wrap:anywhere';document.body.appendChild(inventory);
+ const chest:Record<string,number>={};let table=false,furnace=false,hasChest=false,smelting=false;
+ const names:Record<string,string>={LOG:'原木',PLANK:'板材',STICK:'棒',STONE:'丸石',IRON_ORE:'鉄の原石',IRON:'鉄インゴット',DIAMOND_ORE:'ダイヤ',DIRT:'土',GRASS:'草'};
+ const workshop=document.createElement('section');workshop.style.cssText='position:fixed;inset:8% 5%;z-index:30;background:#172331;color:white;padding:16px;overflow:auto;border:1px solid #889;border-radius:12px';workshop.hidden=true;document.body.appendChild(workshop);
+ const addButton=(label:string,fn:()=>void)=>{const b=document.createElement('button');b.textContent=label;b.style.cssText='display:block;min-height:44px;width:100%;margin:5px 0';b.onclick=fn;workshop.appendChild(b);};
+ const format=(items:Record<string,number>)=>Object.entries(items).filter(([,v])=>v>0).map(([k,v])=>(names[k]??k)+':'+v).join(' / ')||'空';
+ const showBag=()=>{inventory.textContent='道具: '+['素手','木','石','鉄'][pick]+' | '+format(bag);};
+ const consume=(cost:Record<string,number>)=>{if(Object.entries(cost).some(([k,v])=>(bag[k]??0)<v)){status.textContent='素材不足';return false;}for(const [k,v] of Object.entries(cost))bag[k]-=v;return true;};
+ const make=(cost:Record<string,number>,fn:()=>void)=>{if(consume(cost)){fn();status.textContent='作成成功';}showBag();drawWorkshop();};
+ const give=(k:string,n:number)=>{bag[k]=(bag[k]??0)+n;};
+ const drawWorkshop=()=>{
+ workshop.replaceChildren();const h=document.createElement('h2');h.textContent='クラフト・精錬';workshop.appendChild(h);
+ const info=document.createElement('p');info.textContent='所持品: '+format(bag)+' | 作業台 '+(table?'あり':'なし')+' | かまど '+(furnace?'あり':'なし')+' | チェスト '+(hasChest?'あり':'なし')+(smelting?' | 精錬中':'');workshop.appendChild(info);
+ addButton('閉じる',()=>{workshop.hidden=true;});
+ addButton('板材4個（原木1）',()=>make({LOG:1},()=>give('PLANK',4)));
+ addButton('棒4本（板材2）',()=>make({PLANK:2},()=>give('STICK',4)));
+ if(!table)addButton('作業台（板材4）',()=>make({PLANK:4},()=>{table=true;}));
+ if(table){
+ if(pick===0)addButton('木のツルハシ（板材3・棒2）',()=>make({PLANK:3,STICK:2},()=>{pick=1;}));
+ if(pick===1)addButton('石のツルハシ（丸石3・棒2）',()=>make({STONE:3,STICK:2},()=>{pick=2;}));
+ if(pick===2)addButton('鉄のツルハシ（鉄3・棒2）',()=>make({IRON:3,STICK:2},()=>{pick=3;}));
+ if(!furnace)addButton('かまど（丸石8）',()=>make({STONE:8},()=>{furnace=true;}));
+ if(!hasChest)addButton('チェスト（板材8）',()=>make({PLANK:8},()=>{hasChest=true;}));
+ }
+ if(furnace&&!smelting)addButton('鉄を精錬（鉄の原石1・板材1、10秒）',()=>{if(!consume({IRON_ORE:1,PLANK:1}))return;smelting=true;showBag();drawWorkshop();setTimeout(()=>{give('IRON',1);smelting=false;showBag();drawWorkshop();status.textContent='鉄の精錬完了';},10000);});
+ if(hasChest){const p=document.createElement('p');p.textContent='チェスト: '+format(chest);workshop.appendChild(p);
+ for(const k of Object.keys(bag).filter(k=>bag[k]>0))addButton((names[k]??k)+'を1個預ける',()=>{bag[k]--;chest[k]=(chest[k]??0)+1;showBag();drawWorkshop();});
+ for(const k of Object.keys(chest).filter(k=>chest[k]>0))addButton((names[k]??k)+'を1個取り出す',()=>{chest[k]--;give(k,1);showBag();drawWorkshop();});
+ }
+ };
+ craft.onclick=()=>{drawWorkshop();workshop.hidden=false;};showBag();
  const ray=new THREE.Raycaster();const pointer=new THREE.Vector2();
  renderer.domElement.style.touchAction='none';
  let tap:{x:number;y:number;id:number}|null=null;
