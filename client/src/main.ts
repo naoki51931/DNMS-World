@@ -38,13 +38,29 @@ async function start(){
  const solid=(x:number,y:number,z:number)=>x<0||z<0||x>=size||z>=size||y<0||occupied.has(blockKey(x,y,z));
  const bag:Record<string,number>={};let pick=0;
  const mining=document.createElement('button');mining.textContent='採掘: OFF';mining.style.cssText='position:fixed;left:8px;top:72px;z-index:12;padding:12px';document.body.appendChild(mining);
- let mineMode=false;mining.onclick=()=>{mineMode=!mineMode;mining.textContent='採掘: '+(mineMode?'ON':'OFF');};
+ let mineMode=true;mining.textContent='採掘: ON';controls.enabled=false;mining.onclick=()=>{mineMode=!mineMode;controls.enabled=!mineMode;mining.textContent='採掘: '+(mineMode?'ON':'OFF');status.textContent=mineMode?'木や地面をタップして採掘':'カメラ操作モード';};
  const craft=document.createElement('button');craft.textContent='ツルハシ作成 / 精錬';craft.style.cssText='position:fixed;left:8px;top:126px;z-index:12;padding:12px';document.body.appendChild(craft);
  const inventory=document.createElement('div');inventory.style.cssText='position:fixed;left:8px;top:180px;background:#172331;color:white;padding:8px;z-index:12';document.body.appendChild(inventory);
  const showBag=()=>{inventory.textContent='道具: '+['素手','木','石','鉄'][pick]+' | '+Object.entries(bag).map(([k,v])=>k+':'+v).join(' ');};showBag();
  craft.onclick=()=>{const material=['LOG','STONE','IRON_ORE'][pick];const cost=[3,3,3][pick];if(pick>=3)return;if((bag[material]??0)<cost)return;if(pick===2&&(bag.LOG??0)<1)return;bag[material]-=cost;if(pick===2)bag.LOG--;pick++;showBag();};
  const ray=new THREE.Raycaster();const pointer=new THREE.Vector2();
- renderer.domElement.addEventListener('click',e=>{if(!mineMode)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects(blockMeshes,false)[0];if(!hit||hit.instanceId===undefined)return;const mesh=hit.object as THREE.InstancedMesh;const b=meshBlocks.get(mesh)?.[hit.instanceId];if(!b)return;const [x,y,z,kind]=b;const k=blockKey(x,y,z);if(!occupied.has(k)||Math.hypot(x-body.x,y-body.y,z-body.z)>5)return;const required=kind==='DIAMOND_ORE'?3:kind==='IRON_ORE'?2:kind==='STONE'?1:0;if(pick<required)return;occupied.delete(k);mesh.setMatrixAt(hit.instanceId,new THREE.Matrix4().makeScale(0,0,0));mesh.instanceMatrix.needsUpdate=true;bag[kind]=(bag[kind]??0)+1;let top=y;while(top>=0&&!occupied.has(blockKey(x,top,z)))top--;if(heights.get(x+','+z)===y)heights.set(x+','+z,top);showBag();});
+ renderer.domElement.style.touchAction='none';
+ let tap:{x:number;y:number;id:number}|null=null;
+ renderer.domElement.addEventListener('pointerdown',e=>{if(mineMode&&e.isPrimary)tap={x:e.clientX,y:e.clientY,id:e.pointerId};});
+ renderer.domElement.addEventListener('pointercancel',()=>{tap=null;});
+ renderer.domElement.addEventListener('pointerup',e=>{
+  if(!mineMode||!tap||tap.id!==e.pointerId)return;
+  const distance=Math.hypot(e.clientX-tap.x,e.clientY-tap.y);tap=null;if(distance>12)return;
+  const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);ray.setFromCamera(pointer,camera);
+  const hit=ray.intersectObjects(blockMeshes,false).find(h=>{if(h.instanceId===undefined)return false;const b=meshBlocks.get(h.object as THREE.InstancedMesh)?.[h.instanceId];return b&&occupied.has(blockKey(b[0],b[1],b[2]));});
+  if(!hit||hit.instanceId===undefined){status.textContent='採掘対象がありません';return;}
+  const mesh=hit.object as THREE.InstancedMesh;const b=meshBlocks.get(mesh)![hit.instanceId];const [x,y,z,kind]=b;const k=blockKey(x,y,z);
+  const required=kind==='DIAMOND_ORE'?3:kind==='IRON_ORE'?2:kind==='STONE'?1:0;
+  if(pick<required){status.textContent=['','木','石','鉄'][required]+'のツルハシが必要です';return;}
+  occupied.delete(k);mesh.setMatrixAt(hit.instanceId,new THREE.Matrix4().makeTranslation(0,-1000,0));mesh.instanceMatrix.needsUpdate=true;
+  bag[kind]=(bag[kind]??0)+1;let top=y;while(top>=0&&!occupied.has(blockKey(x,top,z)))top--;if(heights.get(x+','+z)===y)heights.set(x+','+z,top);showBag();
+  status.textContent=({LOG:'木材',STONE:'石',DIRT:'土',GRASS:'草ブロック',IRON_ORE:'鉄鉱石',DIAMOND_ORE:'ダイヤ'} as Record<string,string>)[kind]+'を1個取得';
+ });
  const spawn=Math.max(...blocks.filter(b=>b[0]===16&&b[2]===16).map(b=>b[1]))+.5;
  const body:Body={x:16,y:spawn,z:16,vy:0,grounded:false};
  const avatar=new THREE.Mesh(new THREE.BoxGeometry(.6,1.8,.6),new THREE.MeshStandardMaterial({color:0xe8a4bb}));scene.add(avatar);
@@ -104,7 +120,7 @@ async function start(){
  addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
 
  const clock=new THREE.Clock();
- status.textContent='DNMS World 体験版 | '+blocks.length+' blocks | WASD / 矢印ボタン・Spaceでジャンプ';
+ status.textContent='採掘ON：木や地面をタップ | 採掘OFFでカメラ操作';
  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
  renderer.setAnimationLoop(()=>{const dt=clock.getDelta(); advanceLocal(dt); const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;forward.normalize();const right=new THREE.Vector3(-forward.z,0,forward.x);const move=forward.multiplyScalar(Number(keys.has('KeyW'))-Number(keys.has('KeyS'))).addScaledVector(right,Number(keys.has('KeyD'))-Number(keys.has('KeyA'))).normalize().multiplyScalar(4);step(body,solid,move.x,move.z,keys.has('Space'),dt);avatar.position.set(body.x,body.y+.9,body.z);controls.update();renderer.render(scene,camera)});
 }
