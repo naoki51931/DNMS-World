@@ -222,7 +222,8 @@ async function start(){
  button(chatHeader,'閉じる',()=>{chatPanel.style.display='none';});
  const chatFeed=document.createElement('div');chatFeed.setAttribute('role','log');chatFeed.style.cssText='overflow:auto;min-height:80px;max-height:25vh;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';chatPanel.appendChild(chatFeed);
  const npcName=(id:number)=>id===0?'プレイヤー':'NPC '+String(id).padStart(3,'0');
- const renderChat=()=>{if(chatPanel.style.display==='none')return;const atBottom=chatFeed.scrollHeight-chatFeed.scrollTop-chatFeed.clientHeight<=12;if(!atBottom)return;chatFeed.replaceChildren();for(const m of chat.slice(-80)){const line=document.createElement('div');line.style.padding='4px 0';line.textContent='['+Math.floor(m.tick/20)+'秒] '+npcName(m.from)+(m.to===undefined?'':' → '+npcName(m.to))+'：'+m.text;chatFeed.appendChild(line);}chatFeed.scrollTop=chatFeed.scrollHeight;};
+ let renderedChat:ChatEntry|undefined;let renderedLength=-1;
+ const renderChat=()=>{if(chatPanel.style.display==='none')return;const atBottom=chatFeed.scrollHeight-chatFeed.scrollTop-chatFeed.clientHeight<=12;if(!atBottom)return;if(renderedChat===chat[chat.length-1]&&renderedLength===chat.length)return;renderedChat=chat[chat.length-1];renderedLength=chat.length;chatFeed.replaceChildren();for(const m of chat.slice(-80)){const line=document.createElement('div');line.style.padding='4px 0';line.textContent='['+Math.floor(m.tick/20)+'秒] '+npcName(m.from)+(m.to===undefined?'':' → '+npcName(m.to))+'：'+m.text;chatFeed.appendChild(line);}chatFeed.scrollTop=chatFeed.scrollHeight;};
  chatFeed.style.overscrollBehavior='contain';chatFeed.style.touchAction='pan-y';
  chatFeed.addEventListener('scroll',()=>{if(chatFeed.scrollHeight-chatFeed.scrollTop-chatFeed.clientHeight<=12)renderChat();});
  for(const event of ['wheel','pointerdown','pointermove','pointerup','touchstart','touchmove','touchend'])chatPanel.addEventListener(event,e=>e.stopPropagation());
