@@ -9,6 +9,8 @@ async function start(){
  if(!response.ok) throw Error('terrain.json: '+response.status);
  const blocks:Block[]=await response.json();
  const size=256;
+ // Deterministic underground ore distribution for the browser preview.
+ for(const b of blocks){if(b[3]!=='STONE')continue;const h=((Math.imul(b[0]+1,73856093)^Math.imul(b[1]+1,19349663)^Math.imul(b[2]+1,83492791))>>>0)%1000;if(h<8)b[3]='DIAMOND_ORE';else if(h<65)b[3]='IRON_ORE';}
  const scene=new THREE.Scene();scene.background=new THREE.Color(0x9ac9ef);
  const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.1,500);
  camera.position.set(48,35,48);
@@ -22,16 +24,27 @@ async function start(){
  const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(16,2,16);controls.enableDamping=true;controls.update();
  scene.add(new THREE.HemisphereLight(0xffffff,0x596344,2));
  const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(20,40,10);scene.add(light);
- const colors:Record<string,number>={GRASS:0x6b9d43,DIRT:0x90613e,STONE:0x85898b,LOG:0x79502e};
+ const colors:Record<string,number>={GRASS:0x6b9d43,DIRT:0x90613e,STONE:0x85898b,LOG:0x79502e,IRON_ORE:0xb18c72,DIAMOND_ORE:0x39c8ce};
  const geometry=new THREE.BoxGeometry(1,1,1);const matrix=new THREE.Matrix4();
+ const blockMeshes:THREE.InstancedMesh[]=[];
+ const meshBlocks=new Map<THREE.InstancedMesh,Block[]>();
  for(const [kind,color] of Object.entries(colors)){
   const group=blocks.filter(b=>b[3]===kind);if(!group.length)continue;
   const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({color}),group.length);
-  group.forEach(([x,y,z],i)=>mesh.setMatrixAt(i,matrix.makeTranslation(x,y,z)));mesh.instanceMatrix.needsUpdate=true;scene.add(mesh);
+  group.forEach(([x,y,z],i)=>mesh.setMatrixAt(i,matrix.makeTranslation(x,y,z)));mesh.instanceMatrix.needsUpdate=true;scene.add(mesh);blockMeshes.push(mesh);meshBlocks.set(mesh,group);
  }
  const blockKey=(x:number,y:number,z:number)=>[x,y,z].join(',');
  const occupied=new Set(blocks.map(([x,y,z])=>blockKey(x,y,z)));
  const solid=(x:number,y:number,z:number)=>x<0||z<0||x>=size||z>=size||y<0||occupied.has(blockKey(x,y,z));
+ const bag:Record<string,number>={};let pick=0;
+ const mining=document.createElement('button');mining.textContent='採掘: OFF';mining.style.cssText='position:fixed;left:8px;top:72px;z-index:12;padding:12px';document.body.appendChild(mining);
+ let mineMode=false;mining.onclick=()=>{mineMode=!mineMode;mining.textContent='採掘: '+(mineMode?'ON':'OFF');};
+ const craft=document.createElement('button');craft.textContent='ツルハシ作成 / 精錬';craft.style.cssText='position:fixed;left:8px;top:126px;z-index:12;padding:12px';document.body.appendChild(craft);
+ const inventory=document.createElement('div');inventory.style.cssText='position:fixed;left:8px;top:180px;background:#172331;color:white;padding:8px;z-index:12';document.body.appendChild(inventory);
+ const showBag=()=>{inventory.textContent='道具: '+['素手','木','石','鉄'][pick]+' | '+Object.entries(bag).map(([k,v])=>k+':'+v).join(' ');};showBag();
+ craft.onclick=()=>{const material=['LOG','STONE','IRON_ORE'][pick];const cost=[3,3,3][pick];if(pick>=3)return;if((bag[material]??0)<cost)return;if(pick===2&&(bag.LOG??0)<1)return;bag[material]-=cost;if(pick===2)bag.LOG--;pick++;showBag();};
+ const ray=new THREE.Raycaster();const pointer=new THREE.Vector2();
+ renderer.domElement.addEventListener('click',e=>{if(!mineMode)return;const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);ray.setFromCamera(pointer,camera);const hit=ray.intersectObjects(blockMeshes,false)[0];if(!hit||hit.instanceId===undefined)return;const mesh=hit.object as THREE.InstancedMesh;const b=meshBlocks.get(mesh)?.[hit.instanceId];if(!b)return;const [x,y,z,kind]=b;const k=blockKey(x,y,z);if(!occupied.has(k)||Math.hypot(x-body.x,y-body.y,z-body.z)>5)return;const required=kind==='DIAMOND_ORE'?3:kind==='IRON_ORE'?2:kind==='STONE'?1:0;if(pick<required)return;occupied.delete(k);mesh.setMatrixAt(hit.instanceId,new THREE.Matrix4().makeScale(0,0,0));mesh.instanceMatrix.needsUpdate=true;bag[kind]=(bag[kind]??0)+1;let top=y;while(top>=0&&!occupied.has(blockKey(x,top,z)))top--;if(heights.get(x+','+z)===y)heights.set(x+','+z,top);showBag();});
  const spawn=Math.max(...blocks.filter(b=>b[0]===16&&b[2]===16).map(b=>b[1]))+.5;
  const body:Body={x:16,y:spawn,z:16,vy:0,grounded:false};
  const avatar=new THREE.Mesh(new THREE.BoxGeometry(.6,1.8,.6),new THREE.MeshStandardMaterial({color:0xe8a4bb}));scene.add(avatar);
