@@ -44,8 +44,8 @@ async function start(){
  mining.onclick=()=>setCameraMode(mineMode);cameraButton.onclick=()=>setCameraMode(mineMode);setCameraMode(false);
  const craft=document.createElement('button');craft.textContent='クラフト・精錬・チェスト';craft.style.cssText='position:fixed;left:8px;top:126px;z-index:12;padding:12px';document.body.appendChild(craft);
  const inventory=document.createElement('div');inventory.style.cssText='position:fixed;left:8px;top:180px;background:#172331;color:white;padding:8px;z-index:12;max-width:45vw;overflow-wrap:anywhere';document.body.appendChild(inventory);
- const chest:Record<string,number>={};let table=false,furnace=false,hasChest=false,smelting=false;
- const names:Record<string,string>={LOG:'原木',PLANK:'板材',STICK:'棒',STONE:'丸石',IRON_ORE:'鉄の原石',IRON:'鉄インゴット',DIAMOND_ORE:'ダイヤ',DIRT:'土',GRASS:'草'};
+ const chest:Record<string,number>={};let table=false,furnace=false,hasChest=false,smelting=false,placingChest=false;const placedChests=new Map<string,THREE.Mesh>();
+ const names:Record<string,string>={WOOD_PICK:'木のツルハシ',STONE_PICK:'石のツルハシ',IRON_PICK:'鉄のツルハシ',CHEST:'チェスト',LOG:'原木',PLANK:'板材',STICK:'棒',STONE:'丸石',IRON_ORE:'鉄の原石',IRON:'鉄インゴット',DIAMOND_ORE:'ダイヤ',DIRT:'土',GRASS:'草'};
  const workshop=document.createElement('section');workshop.style.cssText='position:fixed;inset:8% 5%;z-index:30;background:#172331;color:white;padding:16px;overflow:auto;border:1px solid #889;border-radius:12px';workshop.hidden=true;document.body.appendChild(workshop);
  const addButton=(label:string,fn:()=>void)=>{const b=document.createElement('button');b.textContent=label;b.style.cssText='display:block;min-height:44px;width:100%;margin:5px 0';b.onclick=fn;workshop.appendChild(b);};
  const format=(items:Record<string,number>)=>Object.entries(items).filter(([,v])=>v>0).map(([k,v])=>(names[k]??k)+':'+v).join(' / ')||'空';
@@ -61,15 +61,16 @@ async function start(){
  addButton('棒4本（板材2）',()=>make({PLANK:2},()=>give('STICK',4)));
  if(!table)addButton('作業台（板材4）',()=>make({PLANK:4},()=>{table=true;}));
  if(table){
- if(pick===0)addButton('木のツルハシ（板材3・棒2）',()=>make({PLANK:3,STICK:2},()=>{pick=1;}));
- if(pick===1)addButton('石のツルハシ（丸石3・棒2）',()=>make({STONE:3,STICK:2},()=>{pick=2;}));
- if(pick===2)addButton('鉄のツルハシ（鉄3・棒2）',()=>make({IRON:3,STICK:2},()=>{pick=3;}));
+ if(pick===0)addButton('木のツルハシ（板材3・棒2）',()=>make({PLANK:3,STICK:2},()=>{pick=1;give('WOOD_PICK',1);}));
+ if(pick===1)addButton('石のツルハシ（丸石3・棒2）',()=>make({STONE:3,STICK:2},()=>{pick=2;give('STONE_PICK',1);}));
+ if(pick===2)addButton('鉄のツルハシ（鉄3・棒2）',()=>make({IRON:3,STICK:2},()=>{pick=3;give('IRON_PICK',1);}));
  if(!furnace)addButton('かまど（丸石8）',()=>make({STONE:8},()=>{furnace=true;}));
- if(!hasChest)addButton('チェスト（板材8）',()=>make({PLANK:8},()=>{hasChest=true;}));
+ if(!hasChest&&!(bag.CHEST>0))addButton('チェスト（板材8）',()=>make({PLANK:8},()=>give('CHEST',1)));
  }
+ if(bag.CHEST>0&&!hasChest)addButton('チェストを地面に設置',()=>{placingChest=true;workshop.hidden=true;if(!mineMode)mining.click();status.textContent='設置する地面をタップ';});
  if(furnace&&!smelting)addButton('鉄を精錬（鉄の原石1・板材1、10秒）',()=>{if(!consume({IRON_ORE:1,PLANK:1}))return;smelting=true;showBag();drawWorkshop();setTimeout(()=>{give('IRON',1);smelting=false;showBag();drawWorkshop();status.textContent='鉄の精錬完了';},10000);});
  if(hasChest){const p=document.createElement('p');p.textContent='チェスト: '+format(chest);workshop.appendChild(p);
- for(const k of Object.keys(bag).filter(k=>bag[k]>0))addButton((names[k]??k)+'を1個預ける',()=>{bag[k]--;chest[k]=(chest[k]??0)+1;showBag();drawWorkshop();});
+ for(const k of Object.keys(bag).filter(k=>bag[k]>0&&!k.endsWith('_PICK')&&k!=='CHEST'))addButton((names[k]??k)+'を1個預ける',()=>{bag[k]--;chest[k]=(chest[k]??0)+1;showBag();drawWorkshop();});
  for(const k of Object.keys(chest).filter(k=>chest[k]>0))addButton((names[k]??k)+'を1個取り出す',()=>{chest[k]--;give(k,1);showBag();drawWorkshop();});
  }
  };
@@ -83,9 +84,17 @@ async function start(){
   if(!mineMode||!tap||tap.id!==e.pointerId)return;
   const distance=Math.hypot(e.clientX-tap.x,e.clientY-tap.y);tap=null;if(distance>12)return;
   const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);ray.setFromCamera(pointer,camera);
+  const chestHit=ray.intersectObjects([...placedChests.values()],false)[0];
   const hit=ray.intersectObjects(blockMeshes,false).find(h=>{if(h.instanceId===undefined)return false;const b=meshBlocks.get(h.object as THREE.InstancedMesh)?.[h.instanceId];return b&&occupied.has(blockKey(b[0],b[1],b[2]));});
+  if(!placingChest&&chestHit&&(!hit||chestHit.distance<hit.distance)){drawWorkshop();workshop.hidden=false;return;}
   if(!hit||hit.instanceId===undefined){status.textContent='採掘対象がありません';return;}
   const mesh=hit.object as THREE.InstancedMesh;const b=meshBlocks.get(mesh)![hit.instanceId];const [x,y,z,kind]=b;const k=blockKey(x,y,z);
+  if(placingChest){
+   const cy=y+1,ck=blockKey(x,cy,z);
+   if(occupied.has(ck)||!(bag.CHEST>0)){status.textContent='空いている地面を選択してください';return;}
+   const box=new THREE.Mesh(new THREE.BoxGeometry(.94,.88,.94),new THREE.MeshStandardMaterial({color:0xa66b29}));
+   box.position.set(x,cy-.06,z);const latch=new THREE.Mesh(new THREE.BoxGeometry(.16,.22,.06),new THREE.MeshStandardMaterial({color:0xe8d6a0}));latch.position.set(0,0,.48);box.add(latch);scene.add(box);placedChests.set(ck,box);occupied.add(ck);bag.CHEST--;hasChest=true;placingChest=false;showBag();status.textContent='チェスト設置完了：タップして開く';return;
+  }
   const required=kind==='DIAMOND_ORE'?3:kind==='IRON_ORE'?2:kind==='STONE'?1:0;
   if(pick<required){status.textContent=['','木','石','鉄'][required]+'のツルハシが必要です';return;}
   occupied.delete(k);mesh.setMatrixAt(hit.instanceId,new THREE.Matrix4().makeTranslation(0,-1000,0));mesh.instanceMatrix.needsUpdate=true;
