@@ -243,14 +243,14 @@ async function start(){
  button(chatPanel,'MIP実行・ログ',()=>{integrate(memory,String(Math.floor(ticks/24000)));save();void archiveOld();alert(memory.logs.slice(-20).map(l=>new Date(l.at).toLocaleString()+' 統合 '+l.count+'件 / 新規 '+l.added+'件').join('\n'));});button(chatPanel,'送信',sendChat);chatInput.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')mentions.style.display='none';if(e.key==='Enter'&&!e.isComposing){e.preventDefault();sendChat();}});chatInput.addEventListener('keyup',e=>e.stopPropagation());
  document.body.appendChild(chatPanel);button(content,'NPCチャットルーム',()=>{chatPanel.style.display=chatPanel.style.display==='none'?'flex':'none';if(chatPanel.style.display==='none')mentions.style.display='none';else updateMentions();renderChat();});
  const autoChat=()=>{const active=npcs.map((n,i)=>({n,i})).filter(p=>p.n.auto);if(active.length<2)return;const a=active[Math.floor(Math.random()*active.length)];const others=active.filter(p=>p.i!==a.i);const b=others.reduce((p,q)=>Math.hypot(p.n.x-a.n.x,p.n.z-a.n.z)<=Math.hypot(q.n.x-a.n.x,q.n.z-a.n.z)?p:q);const [first,second]=exchange(a.n,b.n);postChat(a.i+1,first,b.i+1);postChat(b.i+1,second,a.i+1);};
- let saveMessage='',paused=false;
+ let saveMessage='',paused=localStorage.getItem('dnms-world-paused')==='true';
  const save=()=>{try{localStorage.setItem(storageKey,JSON.stringify({npcs,ticks,removedNpc:[...removedNpc],placedRescue:[...placedRescue],chat}));saveMessage='保存済み';}catch{saveMessage='保存失敗';}};
  const message=document.createElement('div');message.setAttribute('role','status');
  const presetButtons=[1,8,24,64].map(n=>button(presets,String(n),()=>{input.value=String(Math.min(n,256-npcs.length));refresh();}));
  const add=button(content,'NPCを追加',()=>{const n=Number(input.value);if(!Number.isInteger(n)||n<1||n>256-npcs.length)return;for(let i=0;i<n;i++)npcs.push(spawnNpc());save();drawNpcs();message.textContent=n+'人追加しました';input.value='1';refresh();});add.style.background='#26734e';
  const full=button(content,'最大256人まで増やす',()=>{input.value=String(256-npcs.length);refresh();add.click();});
  const tools=document.createElement('div');tools.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:4px';content.appendChild(tools);
- const pause=button(tools,'一時停止',()=>{paused=!paused;pause.textContent=paused?'再開':'一時停止';refresh();});
+ const pause=button(tools,paused?'サーバー再開':'サーバー停止',()=>{paused=!paused;try{localStorage.setItem('dnms-world-paused',String(paused));}catch{saveMessage='停止設定の保存失敗';}pause.textContent=paused?'サーバー再開':'サーバー停止';save();refresh();});
  button(tools,'保存',()=>{save();refresh();});
  button(content,'新規世界（24人）',()=>{if(confirm('端末内のNPCと時刻を初期化しますか？')){npcs=Array.from({length:24},spawnNpc);ticks=0;chat=[];renderChat();input.value='1';save();drawNpcs();message.textContent='新規世界を作成しました';refresh();}});
  content.appendChild(message);
