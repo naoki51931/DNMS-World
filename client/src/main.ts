@@ -121,7 +121,7 @@ async function start(){
  const heights=new Map<string,number>();
  for(const [x,y,z] of blocks){const k=x+','+z;heights.set(k,Math.max(heights.get(k)??-1,y));}
  const height=(x:number,z:number)=>(heights.get(Math.round(x)+','+Math.round(z))??-1)+.5;
- const spawnNpc=():LocalNpc=>({x:Math.max(2,Math.min(size-3,body.x+(Math.random()-.5)*24)),z:Math.max(2,Math.min(size-3,body.z+(Math.random()-.5)*24)),angle:Math.random()*Math.PI*2,items:{},tier:0,action:'探索',mined:0,auto:true});
+ const spawnNpc=():LocalNpc=>({x:2+Math.random()*(size-5),z:2+Math.random()*(size-5),angle:Math.random()*Math.PI*2,items:{},tier:0,action:'探索',mined:0,auto:true});
  try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(saved&&Array.isArray(saved.npcs)&&saved.npcs.length>=1&&saved.npcs.length<=256&&saved.npcs.every((n:LocalNpc)=>Number.isFinite(n.x)&&Number.isFinite(n.z)&&Number.isFinite(n.angle)&&n.x>=1&&n.x<=size-2&&n.z>=1&&n.z<=size-2)&&Number.isSafeInteger(saved.ticks)&&saved.ticks>=0){npcs=saved.npcs.map((n:LocalNpc)=>({...n,items:n.items??{},tier:n.tier??0,action:n.action??'探索',mined:n.mined??0,auto:n.auto!==false}));ticks=saved.ticks;}}catch{}
  if(!npcs.length)npcs=Array.from({length:24},spawnNpc);
  const indexed=new Map<string,{mesh:THREE.InstancedMesh;i:number;b:Block}>();
@@ -147,6 +147,8 @@ async function start(){
  }
  if(best&&removeNpcBlock(best.k)){give(best.b[3],1);n.mined++;n.action=(names[best.b[3]]??best.b[3])+'を採掘';}else n.action=wanted==='LOG'?'木を探索':'鉱石を探索';
  };
+ // One-time migration of the previous clustered spawn layout, retaining inventories.
+ try{if(localStorage.getItem('dnms-npc-distribution-v2')!=='done'){for(const n of npcs){n.x=2+Math.random()*(size-5);n.z=2+Math.random()*(size-5);}localStorage.setItem(storageKey,JSON.stringify({npcs,ticks,removedNpc:[...removedNpc]}));localStorage.setItem('dnms-npc-distribution-v2','done');}}catch{}
  const npcMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.55,1.6,.55),new THREE.MeshStandardMaterial({color:0x607fca}),256);
  npcMesh.frustumCulled=false;scene.add(npcMesh);
 
