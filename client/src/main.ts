@@ -8,6 +8,7 @@ async function start(){
  const response=await fetch(import.meta.env.BASE_URL+'terrain.json');
  if(!response.ok) throw Error('terrain.json: '+response.status);
  const blocks:Block[]=await response.json();
+ const size=256;
  const scene=new THREE.Scene();scene.background=new THREE.Color(0x9ac9ef);
  const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.1,500);
  camera.position.set(48,35,48);
@@ -30,7 +31,7 @@ async function start(){
  }
  const blockKey=(x:number,y:number,z:number)=>[x,y,z].join(',');
  const occupied=new Set(blocks.map(([x,y,z])=>blockKey(x,y,z)));
- const solid=(x:number,y:number,z:number)=>x<0||z<0||x>=32||z>=32||y<0||occupied.has(blockKey(x,y,z));
+ const solid=(x:number,y:number,z:number)=>x<0||z<0||x>=size||z>=size||y<0||occupied.has(blockKey(x,y,z));
  const spawn=Math.max(...blocks.filter(b=>b[0]===16&&b[2]===16).map(b=>b[1]))+.5;
  const body:Body={x:16,y:spawn,z:16,vy:0,grounded:false};
  const avatar=new THREE.Mesh(new THREE.BoxGeometry(.6,1.8,.6),new THREE.MeshStandardMaterial({color:0xe8a4bb}));scene.add(avatar);
@@ -51,8 +52,8 @@ async function start(){
  const heights=new Map<string,number>();
  for(const [x,y,z] of blocks){const k=x+','+z;heights.set(k,Math.max(heights.get(k)??-1,y));}
  const height=(x:number,z:number)=>(heights.get(Math.round(x)+','+Math.round(z))??-1)+.5;
- const spawnNpc=()=>({x:2+Math.random()*27,z:2+Math.random()*27,angle:Math.random()*Math.PI*2});
- try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(saved&&Array.isArray(saved.npcs)&&saved.npcs.length>=1&&saved.npcs.length<=256&&saved.npcs.every((n:LocalNpc)=>Number.isFinite(n.x)&&Number.isFinite(n.z)&&Number.isFinite(n.angle)&&n.x>=1&&n.x<=30&&n.z>=1&&n.z<=30)&&Number.isSafeInteger(saved.ticks)&&saved.ticks>=0){npcs=saved.npcs;ticks=saved.ticks;}}catch{}
+ const spawnNpc=()=>({x:2+Math.random()*(size-5),z:2+Math.random()*(size-5),angle:Math.random()*Math.PI*2});
+ try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(saved&&Array.isArray(saved.npcs)&&saved.npcs.length>=1&&saved.npcs.length<=256&&saved.npcs.every((n:LocalNpc)=>Number.isFinite(n.x)&&Number.isFinite(n.z)&&Number.isFinite(n.angle)&&n.x>=1&&n.x<=size-2&&n.z>=1&&n.z<=size-2)&&Number.isSafeInteger(saved.ticks)&&saved.ticks>=0){npcs=saved.npcs;ticks=saved.ticks;}}catch{}
  if(!npcs.length)npcs=Array.from({length:24},spawnNpc);
  const npcMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.55,1.6,.55),new THREE.MeshStandardMaterial({color:0x607fca}),256);
  npcMesh.frustumCulled=false;scene.add(npcMesh);
@@ -75,7 +76,7 @@ async function start(){
  const message=document.createElement('div');message.setAttribute('role','status');
  const presetButtons=[1,8,24,64].map(n=>button(presets,String(n),()=>{input.value=String(Math.min(n,256-npcs.length));refresh();}));
  const add=button(content,'NPCを追加',()=>{const n=Number(input.value);if(!Number.isInteger(n)||n<1||n>256-npcs.length)return;for(let i=0;i<n;i++)npcs.push(spawnNpc());save();drawNpcs();message.textContent=n+'人追加しました';input.value='1';refresh();});add.style.background='#26734e';
- const full=button(content,'最大256人まで増やす',()=>{input.value=String(256-npcs.length);add.click();});
+ const full=button(content,'最大256人まで増やす',()=>{input.value=String(256-npcs.length);refresh();add.click();});
  const tools=document.createElement('div');tools.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:4px';content.appendChild(tools);
  const pause=button(tools,'一時停止',()=>{paused=!paused;pause.textContent=paused?'再開':'一時停止';refresh();});
  button(tools,'保存',()=>{save();refresh();});
@@ -86,7 +87,7 @@ async function start(){
  const drawNpcs=()=>{npcMesh.count=npcs.length;npcs.forEach((n,i)=>npcMesh.setMatrixAt(i,matrix.makeTranslation(n.x,height(n.x,n.z)+.8,n.z)));npcMesh.instanceMatrix.needsUpdate=true;};
  drawNpcs();
  let elapsed=0;
- const advanceLocal=(dt:number)=>{if(paused||document.hidden)return;elapsed+=Math.min(dt,.25);while(elapsed>=.05){elapsed-=.05;ticks++;for(const n of npcs){if(Math.random()<.025)n.angle+=Math.random()*2-1;const x=n.x+Math.cos(n.angle)*.035,z=n.z+Math.sin(n.angle)*.035;if(x<1||x>30||z<1||z>30||Math.abs(height(x,z)-height(n.x,n.z))>1){n.angle+=Math.PI/2+Math.random();}else{n.x=x;n.z=z;}}if(ticks%200===0)save();}drawNpcs();refresh();};
+ const advanceLocal=(dt:number)=>{if(paused||document.hidden)return;elapsed+=Math.min(dt,.25);while(elapsed>=.05){elapsed-=.05;ticks++;for(const n of npcs){if(Math.random()<.025)n.angle+=Math.random()*2-1;const x=n.x+Math.cos(n.angle)*.035,z=n.z+Math.sin(n.angle)*.035;if(x<1||x>size-2||z<1||z>size-2||Math.abs(height(x,z)-height(n.x,n.z))>1){n.angle+=Math.PI/2+Math.random();}else{n.x=x;n.z=z;}}if(ticks%200===0)save();}drawNpcs();refresh();};
  addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
 
  const clock=new THREE.Clock();
