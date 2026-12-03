@@ -219,7 +219,7 @@ async function start(){
  let chat:ChatEntry[]=[];try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(Array.isArray(saved?.chat))chat=saved.chat.filter((m:ChatEntry)=>Number.isSafeInteger(m.tick)&&Number.isInteger(m.from)&&typeof m.text==='string').slice(-500);}catch{}
  const chatPanel=document.createElement('section');chatPanel.style.cssText='position:fixed;left:8px;top:220px;width:min(340px,calc(100vw - 16px));max-height:45vh;z-index:30;background:#172331;color:white;padding:10px;border-radius:8px;box-sizing:border-box;display:none;gap:6px;flex-direction:column';
  const chatHeader=document.createElement('div');chatHeader.textContent='NPCチャットルーム（ローカル）';chatPanel.appendChild(chatHeader);
- button(chatHeader,'閉じる',()=>{chatPanel.style.display='none';});
+ button(chatHeader,'閉じる',()=>{chatPanel.style.display='none';mentions.style.display='none';});
  const chatFeed=document.createElement('div');chatFeed.setAttribute('role','log');chatFeed.style.cssText='overflow:auto;min-height:80px;max-height:25vh;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';chatPanel.appendChild(chatFeed);
  const npcName=(id:number)=>id===0?'プレイヤー':'NPC '+String(id).padStart(3,'0');
  let renderedChat:ChatEntry|undefined;let renderedLength=-1;
@@ -229,7 +229,7 @@ async function start(){
  for(const event of ['wheel','pointerdown','pointermove','pointerup','touchstart','touchmove','touchend'])chatPanel.addEventListener(event,e=>e.stopPropagation());
  const postChat=(from:number,text:string,to?:number)=>{chat.push({tick:ticks,from,to,text:text.slice(0,240)});if(chat.length>500)chat.splice(0,chat.length-500);renderChat();};
  const chatInput=document.createElement('input');chatInput.placeholder='NPCにメッセージ';chatInput.maxLength=240;chatInput.style.cssText='min-height:36px;width:100%;box-sizing:border-box';chatPanel.appendChild(chatInput);
- const mentions=document.createElement('div');mentions.style.cssText='display:none;max-height:140px;overflow:auto;background:#30465a';chatPanel.appendChild(mentions);
+ const mentions=document.createElement('div');mentions.style.cssText='display:none;position:absolute;left:10px;right:10px;bottom:100%;max-height:min(220px,30vh);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;background:#30465a;border:1px solid #8299af;border-radius:8px;box-shadow:0 4px 16px #0006;z-index:100;padding:4px';chatPanel.appendChild(mentions);
  let mentionStart=-1,mentionEnd=-1;
  const updateMentions=()=>{const end=chatInput.selectionStart??chatInput.value.length;const match=chatInput.value.slice(0,end).match(/@([^\s@]*)$/);mentions.replaceChildren();mentions.style.display='none';if(!match)return;mentionStart=end-match[0].length;mentionEnd=end;const query=match[1].toLowerCase();const candidates=[{id:0,name:'プレイヤー'},...npcs.map((_,i)=>({id:i+1,name:'NPC'+String(i+1).padStart(3,'0')}))].filter(p=>p.name.toLowerCase().includes(query));for(const p of candidates){const option=button(mentions,'@'+p.name,()=>{chatInput.setRangeText('@'+p.name+' ',mentionStart,mentionEnd,'end');mentions.style.display='none';chatInput.focus();});option.style.cssText+=';display:block;width:100%;text-align:left';}mentions.style.display=candidates.length?'block':'none';};
  chatInput.addEventListener('input',updateMentions);chatInput.addEventListener('click',updateMentions);
