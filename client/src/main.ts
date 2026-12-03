@@ -222,7 +222,10 @@ async function start(){
  button(chatHeader,'閉じる',()=>{chatPanel.style.display='none';});
  const chatFeed=document.createElement('div');chatFeed.setAttribute('role','log');chatFeed.style.cssText='overflow:auto;min-height:80px;max-height:25vh;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px';chatPanel.appendChild(chatFeed);
  const npcName=(id:number)=>id===0?'プレイヤー':'NPC '+String(id).padStart(3,'0');
- const renderChat=()=>{if(chatPanel.style.display==='none')return;chatFeed.replaceChildren();for(const m of chat.slice(-80)){const line=document.createElement('div');line.style.padding='4px 0';line.textContent='['+Math.floor(m.tick/20)+'秒] '+npcName(m.from)+(m.to===undefined?'':' → '+npcName(m.to))+'：'+m.text;chatFeed.appendChild(line);}chatFeed.scrollTop=chatFeed.scrollHeight;};
+ const renderChat=()=>{if(chatPanel.style.display==='none')return;const atBottom=chatFeed.scrollHeight-chatFeed.scrollTop-chatFeed.clientHeight<=12;if(!atBottom)return;chatFeed.replaceChildren();for(const m of chat.slice(-80)){const line=document.createElement('div');line.style.padding='4px 0';line.textContent='['+Math.floor(m.tick/20)+'秒] '+npcName(m.from)+(m.to===undefined?'':' → '+npcName(m.to))+'：'+m.text;chatFeed.appendChild(line);}chatFeed.scrollTop=chatFeed.scrollHeight;};
+ chatFeed.style.overscrollBehavior='contain';chatFeed.style.touchAction='pan-y';
+ chatFeed.addEventListener('scroll',()=>{if(chatFeed.scrollHeight-chatFeed.scrollTop-chatFeed.clientHeight<=12)renderChat();});
+ for(const event of ['wheel','pointerdown','pointermove','pointerup','touchstart','touchmove','touchend'])chatPanel.addEventListener(event,e=>e.stopPropagation());
  const postChat=(from:number,text:string,to?:number)=>{chat.push({tick:ticks,from,to,text:text.slice(0,240)});if(chat.length>500)chat.splice(0,chat.length-500);renderChat();};
  const chatInput=document.createElement('input');chatInput.placeholder='NPCにメッセージ';chatInput.maxLength=240;chatInput.style.cssText='min-height:36px;width:100%;box-sizing:border-box';chatPanel.appendChild(chatInput);
  const sendChat=()=>{const value=chatInput.value.trim();if(!value)return;postChat(0,value);chatInput.value='';const i=Number(npcSelect.value),n=npcs[i];if(n)postChat(i+1,'メッセージを受け取りました。現在は'+n.action+'です。',0);save();};
