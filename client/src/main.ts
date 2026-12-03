@@ -115,15 +115,38 @@ async function start(){
  }document.body.appendChild(pad);
 
  // Lightweight local simulation; no backend requests.
- type LocalNpc={x:number;z:number;angle:number};
+ type LocalNpc={x:number;z:number;angle:number;items:Record<string,number>;tier:number;action:string;mined:number;auto:boolean};
  const storageKey='dnms-local-v1';
  let npcs:LocalNpc[]=[], ticks=0;
  const heights=new Map<string,number>();
  for(const [x,y,z] of blocks){const k=x+','+z;heights.set(k,Math.max(heights.get(k)??-1,y));}
  const height=(x:number,z:number)=>(heights.get(Math.round(x)+','+Math.round(z))??-1)+.5;
- const spawnNpc=()=>({x:2+Math.random()*(size-5),z:2+Math.random()*(size-5),angle:Math.random()*Math.PI*2});
- try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(saved&&Array.isArray(saved.npcs)&&saved.npcs.length>=1&&saved.npcs.length<=256&&saved.npcs.every((n:LocalNpc)=>Number.isFinite(n.x)&&Number.isFinite(n.z)&&Number.isFinite(n.angle)&&n.x>=1&&n.x<=size-2&&n.z>=1&&n.z<=size-2)&&Number.isSafeInteger(saved.ticks)&&saved.ticks>=0){npcs=saved.npcs;ticks=saved.ticks;}}catch{}
+ const spawnNpc=():LocalNpc=>({x:Math.max(2,Math.min(size-3,body.x+(Math.random()-.5)*24)),z:Math.max(2,Math.min(size-3,body.z+(Math.random()-.5)*24)),angle:Math.random()*Math.PI*2,items:{},tier:0,action:'探索',mined:0,auto:true});
+ try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(saved&&Array.isArray(saved.npcs)&&saved.npcs.length>=1&&saved.npcs.length<=256&&saved.npcs.every((n:LocalNpc)=>Number.isFinite(n.x)&&Number.isFinite(n.z)&&Number.isFinite(n.angle)&&n.x>=1&&n.x<=size-2&&n.z>=1&&n.z<=size-2)&&Number.isSafeInteger(saved.ticks)&&saved.ticks>=0){npcs=saved.npcs.map((n:LocalNpc)=>({...n,items:n.items??{},tier:n.tier??0,action:n.action??'探索',mined:n.mined??0,auto:n.auto!==false}));ticks=saved.ticks;}}catch{}
  if(!npcs.length)npcs=Array.from({length:24},spawnNpc);
+ const indexed=new Map<string,{mesh:THREE.InstancedMesh;i:number;b:Block}>();
+ for(const [mesh,group] of meshBlocks)group.forEach((b,i)=>indexed.set(blockKey(b[0],b[1],b[2]),{mesh,i,b}));
+ const removedNpc=new Set<string>();
+ const removeNpcBlock=(k:string)=>{const v=indexed.get(k);if(!v||!occupied.delete(k))return false;v.mesh.setMatrixAt(v.i,matrix.makeTranslation(0,-1000,0));v.mesh.instanceMatrix.needsUpdate=true;const [x,y,z]=v.b;if(heights.get(x+','+z)===y){let top=y;while(top>=0&&!occupied.has(blockKey(x,top,z)))top--;heights.set(x+','+z,top);}removedNpc.add(k);return true;};
+ try{const saved=JSON.parse(localStorage.getItem(storageKey)??'null');if(Array.isArray(saved?.removedNpc))for(const k of saved.removedNpc)if(typeof k==='string')removeNpcBlock(k);}catch{}
+ const npcWork=(n:LocalNpc)=>{
+ if(!n.auto)return;const a=n.items;const count=(k:string)=>a[k]??0;const take=(k:string,v:number)=>{a[k]=count(k)-v;};const give=(k:string,v:number)=>{a[k]=count(k)+v;};
+ if(n.tier===0&&count('LOG')>=3){take('LOG',3);give('WOOD_PICK',1);n.tier=1;n.action='木のツルハシ作成';return;}
+ if(n.tier===1&&count('STONE')>=3){take('STONE',3);give('STONE_PICK',1);n.tier=2;n.action='石のツルハシ作成';return;}
+ if(n.tier===2&&count('IRON')>=3){take('IRON',3);give('IRON_PICK',1);n.tier=3;n.action='鉄のツルハシ作成';return;}
+ if(n.tier>=2&&count('IRON_ORE')>0&&count('LOG')>0){take('IRON_ORE',1);take('LOG',1);give('IRON',1);n.action='鉄を精錬';return;}
+ const x=Math.round(n.x),z=Math.round(n.z),y=Math.round(height(x,z)-.5);
+ const wanted=n.tier===0||count('LOG')<1?'LOG':n.tier===1?'STONE':n.tier===2?'IRON_ORE':'DIAMOND_ORE';
+ let best:{k:string;b:Block;score:number}|undefined;
+ for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)for(let dy=-2;dy<=3;dy++){
+ const k=blockKey(x+dx,y+dy,z+dz),v=indexed.get(k);if(!v||!occupied.has(k)||(!dx&&!dz&&dy<=0))continue;
+ const kind=v.b[3],req=kind==='DIAMOND_ORE'?3:kind==='IRON_ORE'?2:kind==='STONE'?1:0;if(n.tier<req)continue;
+ if(![[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0]].some(([i,j,l])=>!solid(x+dx+i,y+dy+j,z+dz+l)))continue;
+ if(kind!==wanted&&!(wanted!=='LOG'&&['DIRT','GRASS','STONE'].includes(kind)))continue;
+ const score=(kind===wanted?100:0)-Math.abs(dx)-Math.abs(dz)-Math.abs(dy);if(!best||score>best.score)best={k,b:v.b,score};
+ }
+ if(best&&removeNpcBlock(best.k)){give(best.b[3],1);n.mined++;n.action=(names[best.b[3]]??best.b[3])+'を採掘';}else n.action=wanted==='LOG'?'木を探索':'鉱石を探索';
+ };
  const npcMesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.55,1.6,.55),new THREE.MeshStandardMaterial({color:0x607fca}),256);
  npcMesh.frustumCulled=false;scene.add(npcMesh);
 
@@ -141,7 +164,7 @@ async function start(){
  const input=document.createElement('input');input.id='npc-add-count';input.type='number';input.inputMode='numeric';input.min='1';input.step='1';input.value='1';input.style.cssText='min-height:44px;width:100%;box-sizing:border-box;font-size:18px';content.appendChild(input);
  const presets=document.createElement('div');presets.style.cssText='display:grid;grid-template-columns:repeat(4,1fr);gap:4px';content.appendChild(presets);
  let saveMessage='',paused=false;
- const save=()=>{try{localStorage.setItem(storageKey,JSON.stringify({npcs,ticks}));saveMessage='保存済み';}catch{saveMessage='保存失敗';}};
+ const save=()=>{try{localStorage.setItem(storageKey,JSON.stringify({npcs,ticks,removedNpc:[...removedNpc]}));saveMessage='保存済み';}catch{saveMessage='保存失敗';}};
  const message=document.createElement('div');message.setAttribute('role','status');
  const presetButtons=[1,8,24,64].map(n=>button(presets,String(n),()=>{input.value=String(Math.min(n,256-npcs.length));refresh();}));
  const add=button(content,'NPCを追加',()=>{const n=Number(input.value);if(!Number.isInteger(n)||n<1||n>256-npcs.length)return;for(let i=0;i<n;i++)npcs.push(spawnNpc());save();drawNpcs();message.textContent=n+'人追加しました';input.value='1';refresh();});add.style.background='#26734e';
@@ -151,12 +174,17 @@ async function start(){
  button(tools,'保存',()=>{save();refresh();});
  button(content,'新規世界（24人）',()=>{if(confirm('端末内のNPCと時刻を初期化しますか？')){npcs=Array.from({length:24},spawnNpc);ticks=0;input.value='1';save();drawNpcs();message.textContent='新規世界を作成しました';refresh();}});
  content.appendChild(message);
- const refresh=()=>{const remaining=256-npcs.length;info.textContent=npcs.length+' / 256 人';meter.value=npcs.length;detail.textContent='追加可能 '+remaining+'人 | Day '+(1+Math.floor(ticks/24000))+' '+Math.floor((ticks%24000)/1000)+':'+String(Math.floor((ticks%1000)*60/1000)).padStart(2,'0')+' | '+(paused?'停止中':'稼働中')+' '+saveMessage;input.max=String(remaining);input.disabled=remaining===0;const n=Number(input.value);add.disabled=!(Number.isInteger(n)&&n>=1&&n<=remaining);full.disabled=remaining===0;presetButtons.forEach(b=>b.disabled=remaining===0);add.textContent=remaining===0?'上限に達しました':add.disabled?'人数を確認してください':n+'人追加する';};
+ const npcSelect=document.createElement('select');npcSelect.setAttribute('aria-label','管理するNPC');content.appendChild(npcSelect);
+ const npcDetail=document.createElement('div');npcDetail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;background:#30465a;padding:8px';content.appendChild(npcDetail);
+ const autoButton=button(content,'自動採掘切替',()=>{const n=npcs[Number(npcSelect.value)];if(n){n.auto=!n.auto;n.action=n.auto?'探索':'停止';save();refreshNpc();}});
+ const refreshNpc=()=>{if(npcSelect.options.length!==npcs.length){const prev=npcSelect.value;npcSelect.replaceChildren();npcs.forEach((_,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent='NPC '+String(i+1).padStart(3,'0');npcSelect.appendChild(o);});npcSelect.value=Number(prev)<npcs.length?prev:'0';}const n=npcs[Number(npcSelect.value)];if(!n)return;npcDetail.textContent='行動: '+n.action+'\n座標: '+n.x.toFixed(1)+', '+n.z.toFixed(1)+'\n採掘数: '+n.mined+'\n装備: '+['素手','木','石','鉄'][n.tier]+'\n所持品: '+format(n.items);autoButton.textContent=n.auto?'自動採掘を停止':'自動採掘を開始';};
+ npcSelect.onchange=refreshNpc;
+ const refresh=()=>{refreshNpc();const remaining=256-npcs.length;info.textContent=npcs.length+' / 256 人';meter.value=npcs.length;detail.textContent='追加可能 '+remaining+'人 | Day '+(1+Math.floor(ticks/24000))+' '+Math.floor((ticks%24000)/1000)+':'+String(Math.floor((ticks%1000)*60/1000)).padStart(2,'0')+' | '+(paused?'停止中':'稼働中')+' '+saveMessage;input.max=String(remaining);input.disabled=remaining===0;const n=Number(input.value);add.disabled=!(Number.isInteger(n)&&n>=1&&n<=remaining);full.disabled=remaining===0;presetButtons.forEach(b=>b.disabled=remaining===0);add.textContent=remaining===0?'上限に達しました':add.disabled?'人数を確認してください':n+'人追加する';};
  input.addEventListener('input',refresh);document.body.appendChild(panel);refresh();
  const drawNpcs=()=>{npcMesh.count=npcs.length;npcs.forEach((n,i)=>npcMesh.setMatrixAt(i,matrix.makeTranslation(n.x,height(n.x,n.z)+.8,n.z)));npcMesh.instanceMatrix.needsUpdate=true;};
  drawNpcs();
  let elapsed=0;
- const advanceLocal=(dt:number)=>{if(paused||document.hidden)return;elapsed+=Math.min(dt,.25);while(elapsed>=.05){elapsed-=.05;ticks++;for(const n of npcs){if(Math.random()<.025)n.angle+=Math.random()*2-1;const x=n.x+Math.cos(n.angle)*.035,z=n.z+Math.sin(n.angle)*.035;if(x<1||x>size-2||z<1||z>size-2||Math.abs(height(x,z)-height(n.x,n.z))>1){n.angle+=Math.PI/2+Math.random();}else{n.x=x;n.z=z;}}if(ticks%200===0)save();}drawNpcs();refresh();};
+ const advanceLocal=(dt:number)=>{if(paused||document.hidden)return;elapsed+=Math.min(dt,.25);while(elapsed>=.05){elapsed-=.05;ticks++;for(const [i,n] of npcs.entries()){if((ticks+i)%40===0)npcWork(n);if(!n.auto)continue;if(Math.random()<.025)n.angle+=Math.random()*2-1;const x=n.x+Math.cos(n.angle)*.035,z=n.z+Math.sin(n.angle)*.035;if(x<1||x>size-2||z<1||z>size-2||Math.abs(height(x,z)-height(n.x,n.z))>1){n.angle+=Math.PI/2+Math.random();}else{n.x=x;n.z=z;}}if(ticks%200===0)save();}drawNpcs();refresh();};
  addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
 
  const followDelta=new THREE.Vector3();
