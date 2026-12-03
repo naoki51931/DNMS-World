@@ -18,8 +18,15 @@ class TerrainGeneratorTest {
         }
         assertTrue(logs>0); assertTrue(max>min);
     }
+    @Test void expandedWorld() {
+        var world=TerrainGenerator.generate(42,256);
+        for(int x=0;x<256;x++) for(int z=0;z<256;z++)
+            assertNotEquals(AIR,world.block(new Pos(x,0,z)));
+        assertEquals(AIR,world.block(new Pos(256,0,255)));
+        assertEquals(AIR,world.block(new Pos(255,0,256)));
+    }
     @Test void bounds() {
         assertThrows(IllegalArgumentException.class,()->TerrainGenerator.generate(0,7));
-        assertThrows(IllegalArgumentException.class,()->TerrainGenerator.generate(0,129));
+        assertThrows(IllegalArgumentException.class,()->TerrainGenerator.generate(0,257));
     }
 }
