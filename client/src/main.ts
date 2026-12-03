@@ -21,7 +21,7 @@ async function start(){
   finally{renderer.dispose();}
   return;
  }
- const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(16,2,16);controls.enableDamping=true;controls.update();
+ const controls=new OrbitControls(camera,renderer.domElement);controls.target.set(16,2,16);controls.enableDamping=true;controls.enablePan=false;controls.update();
  scene.add(new THREE.HemisphereLight(0xffffff,0x596344,2));
  const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(20,40,10);scene.add(light);
  const colors:Record<string,number>={GRASS:0x6b9d43,DIRT:0x90613e,STONE:0x85898b,LOG:0x79502e,IRON_ORE:0xb18c72,DIAMOND_ORE:0x39c8ce};
@@ -159,10 +159,11 @@ async function start(){
  const advanceLocal=(dt:number)=>{if(paused||document.hidden)return;elapsed+=Math.min(dt,.25);while(elapsed>=.05){elapsed-=.05;ticks++;for(const n of npcs){if(Math.random()<.025)n.angle+=Math.random()*2-1;const x=n.x+Math.cos(n.angle)*.035,z=n.z+Math.sin(n.angle)*.035;if(x<1||x>size-2||z<1||z>size-2||Math.abs(height(x,z)-height(n.x,n.z))>1){n.angle+=Math.PI/2+Math.random();}else{n.x=x;n.z=z;}}if(ticks%200===0)save();}drawNpcs();refresh();};
  addEventListener('pagehide',save);document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
 
+ const followDelta=new THREE.Vector3();
  const clock=new THREE.Clock();
  status.textContent='採掘ON：木や地面をタップ | カメラボタンで視点操作';
  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
- renderer.setAnimationLoop(()=>{const dt=clock.getDelta(); advanceLocal(dt); const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;forward.normalize();const right=new THREE.Vector3(-forward.z,0,forward.x);const move=forward.multiplyScalar(Number(keys.has('KeyW'))-Number(keys.has('KeyS'))).addScaledVector(right,Number(keys.has('KeyD'))-Number(keys.has('KeyA'))).normalize().multiplyScalar(4);step(body,solid,move.x,move.z,keys.has('Space'),dt);avatar.position.set(body.x,body.y+.9,body.z);controls.update();renderer.render(scene,camera)});
+ renderer.setAnimationLoop(()=>{const dt=clock.getDelta(); advanceLocal(dt); const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;forward.normalize();const right=new THREE.Vector3(-forward.z,0,forward.x);const move=forward.multiplyScalar(Number(keys.has('KeyW'))-Number(keys.has('KeyS'))).addScaledVector(right,Number(keys.has('KeyD'))-Number(keys.has('KeyA'))).normalize().multiplyScalar(4);step(body,solid,move.x,move.z,keys.has('Space'),dt);avatar.position.set(body.x,body.y+.9,body.z);followDelta.copy(avatar.position).sub(controls.target);camera.position.add(followDelta);controls.target.copy(avatar.position);controls.update();renderer.render(scene,camera)});
 }
 start().catch(e=>{status.textContent='起動失敗: '+String(e)});
 
